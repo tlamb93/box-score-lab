@@ -1,5 +1,5 @@
 {
-"css/app.css": "74aa6a945d15548013d9ea6af8410c1104efaffa2bfe00b9bc847b8d631aa74a",
+"css/app.css": "451b2bb8ea0fcecf6a56b7d314b278deaca49c156f62670dd0cedc00a73a4651",
 "data/cfb/2025/fourth_model.json": "d4c510bcd4a6aeab4fdabbfe290a238db6670646780f4aad66200025793e334e",
 "data/cfb/2025/games/week_01.json": "60e04f9c5fb4b9a939386f4424a0dc64a3c05151b4111928e43cd094432f9e70",
 "data/cfb/2025/games/week_02.json": "0ef57c7e5746e649789edb99a0b011a5882d3bc0961574cb2cda6a827ca145c5",
@@ -299,14 +299,14 @@
 "js/sports/index.js": "991f7873317e65826bb1ebb89cabdabf8a4ffd108923744e2c8f804f61e4c149",
 "js/sports/nba.js": "5c4984f2d6dcdfd2134077d16372f2e15b95c6e093e656bb156e90331bb67360",
 "js/sports/nfl.js": "555280ea6205ccc2cad4c2cde3d740083666047ad0461afee33b91c3e3bea1bc",
-"js/ui.js": "2fd7a35dfd6c2bae7ec06f9b7271866f0e5e35f3f46df981a74b9e451efba3c4",
+"js/ui.js": "7ea6cfb565349857b9cd7b3ed822fcc2bd9af59c2b7cbf2854f182ea66a036cc",
 "js/views/about.js": "8cfb8909d58fcedc2fbc7226f59ea7d38d745f24d495814ea2c3b96c52f80aff",
 "js/views/board.js": "0856b9bf42ec5a9366ecaa9a3122ce48b4898057d1e4952fb17453ebfa7dfff3",
 "js/views/compare.js": "403964edb084e8181476a11f4ebf74c0195d6a351221a0c0470f0d3383e0e11f",
 "js/views/fourth.js": "fcfeec2c23ded2b95c1603d7d527e92d7bc6dccca7938e1e025103d10141b30c",
-"js/views/game.js": "7b1992b66dcac11474251d5ad77465cd6654963793ccf2ebaf35d01d0a58df3b",
+"js/views/game.js": "68d31734eb696a57a14cafff79e3a15e5f4a287493d7aefa53cf83613dd29e43",
 "js/views/leaders.js": "1c8c9e29ad774fe8464922a5e980bf87ed96bdf86eec0f6ec7be1ba375b51681",
 "js/views/player.js": "f61baff16c4ba8e55569a64a50cc43064db5b3c66a77dd627eeba80f87eed936",
-"js/views/preview.js": "df071bdc3e41a8a564298e73d8f021e5ba231b3ebf82e2e64e0602526af53c75",
+"js/views/preview.js": "4d51274fff9e26116b6ef5993810770906c5f290021fd068bcb8eae030cd5cbe",
 "js/views/team.js": "8faa4ba072e1f22c9d9cd7752ee53f290740a368033783e833cced9d767d28b7"
 }

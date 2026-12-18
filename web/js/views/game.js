@@ -1,5 +1,5 @@
 import { esc, fmt, chip, ord } from '../format.js';
-import { pairTeams, get, badge, H, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta } from '../ui.js';
+import { pairTeams, get, badge, H, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw } from '../ui.js';
 import { options, explorer } from './fourth.js';
 
 export async function game(ctx, id) {
@@ -135,11 +135,18 @@ export async function game(ctx, id) {
   ${luck}
   ${FP ? `<section class="card" id="fingerprint">
     <h2>Percentile Fingerprint</h2>
+    <div class="seg fpseg" role="tablist" aria-label="Fingerprint view"><button role="tab" aria-selected="true" aria-controls="fp-mu" id="t-fpmu">Offense vs defense</button><button role="tab" aria-selected="false" aria-controls="fp-gm" id="t-fpgm">This game</button></div>
+    <div id="fp-mu" role="tabpanel" aria-labelledby="t-fpmu">
+      ${fpMatchupHTML(a, h, T, 'fpm')}
+      <p class="note">Season profiles: each offense laid over the defense it faced (dashed). Every spoke pairs an offensive stat with the defense's answer to it, and further out is better for both, so where the solid shape reaches past the dashed one the offense has the edge, and where the dashed one reaches further the defense does. Ranks are among all teams for the whole season to date.</p>
+    </div>
+    <div id="fp-gm" role="tabpanel" aria-labelledby="t-fpgm" hidden>
     <p class="note" style="margin-top:0"><span class="key" style="background:${esc(ac)}"></span>${esc(nm(a))} <span class="key" style="background:${esc(hc)};margin-inline-start:12px"></span>${esc(nm(h))}</p>
     <div class="fp2"><div><h3 class="sh">Offense</h3><div class="chart" id="fpo"></div>${proeLine ? `<p class="note">Pass rate over expected: ${proeLine}.</p>` : ''}</div>
     <div><h3 class="sh">Defense</h3><div class="chart" id="fpd"></div></div></div>
+    <p class="note">How each unit played in this game. Each spoke is a percentile against every ${esc(pool)}; further out is better for that unit (on defense, further out means allowing less). The dashed ring is the median.</p>
+    </div>
     ${fpLegend(S)}
-    <p class="note">Each spoke is a percentile against every ${esc(pool)}; further out is better for that unit (on defense, further out means allowing less). The dashed ring is the median.</p>
   </section>` : ''}
   ${g.top?.wp?.length ? `<section class="card" id="top">
     <h2>${g.top.epa ? 'Top Plays' : 'Biggest Swings'}</h2>
@@ -164,6 +171,11 @@ export async function game(ctx, id) {
       series: [0, 1].map(k => ({ name: nm(g.teams[k]), color: k ? hc : ac, values: FP[side].values[k] })),
     }));
   }
+  if (FP) get(`data/${sport}/${season}/teams.json`).then(td => {
+    const fps = Object.fromEntries([a, h].map(t => [t, td.teams[t]?.fp?.[neutral && td.teams[t]?.fp?.neutral ? 'neutral' : 'all']]));
+    if (fps[a] && fps[h]) fpMatchupDraw(a, h, T, fps, S.fpGroups, 'fpm');
+    else { document.getElementById('t-fpgm')?.click(); document.querySelector('.fpseg')?.remove(); }
+  }).catch(() => {});
   if (g.fourth.length) {
     const model = await get(`data/${sport}/${season}/fourth_model.json`).catch(() => null);
     const open = i => {

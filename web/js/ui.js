@@ -256,8 +256,8 @@ export function drawRadar(el, w, { axes, series, groups = [] }) {
       const lx = cx + c * d, ly = cy + sn * d - (L.length - 1) * LH / 2 + 4;
       const col = colorOf(i) ? ` style="fill:${colorOf(i)};font-weight:600"` : '';
       return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="grid"/><text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" class="ax" text-anchor="middle"${col}>${L.map((l, k) => `<tspan x="${lx.toFixed(1)}" dy="${k ? LH : 0}">${esc(l)}</tspan>`).join('')}</text>`; }).join('')}
-    ${series.map(s => `<polygon points="${s.values.map((v, i) => pt(i, v ?? 50).map(x => x.toFixed(1)).join(',')).join(' ')}" fill="${s.color}" fill-opacity=".2" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round"/>
-      ${s.values.map((v, i) => { const [x, y] = pt(i, v ?? 50); return `<circle cx="${x}" cy="${y}" r="3.5" fill="${s.color}"><title>${esc(s.name)} ${esc(axes[i])}: ${v == null ? 'n/a' : ord(Math.round(v)) + ' percentile'}</title></circle>`; }).join('')}`).join('')}
+    ${series.map(s => `<polygon points="${s.values.map((v, i) => pt(i, v ?? 50).map(x => x.toFixed(1)).join(',')).join(' ')}" fill="${s.color}" fill-opacity="${s.dash ? '.1' : '.2'}" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round"${s.dash ? ' stroke-dasharray="7 4"' : ''}/>
+      ${s.values.map((v, i) => { const [x, y] = pt(i, v ?? 50); return `<${s.dash ? 'rect' : 'circle'} ${s.dash ? `x="${x - 3.5}" y="${y - 3.5}" width="7" height="7"` : `cx="${x}" cy="${y}" r="3.5"`} fill="${s.color}"><title>${esc(s.name)} ${esc(s.labels?.[i] ?? axes[i])}: ${v == null ? 'n/a' : ord(Math.round(v)) + ' percentile'}</title></${s.dash ? 'rect' : 'circle'}>`; }).join('')}`).join('')}
   </svg>`;
 }
 
@@ -339,5 +339,29 @@ export function enableSorting(root = document) {
     }
     order.forEach(r => r.classList.toggle('split', next === 'none' && r.dataset.split === '1'));
     tb.append(...order, ...tot);
+  });
+}
+
+/* ---------- fingerprint matchups: one team's offense over the other's defense ----------
+   fps: {team: {offense:{axes, values:[[..]]}, defense:{...}}} (season profiles).
+   Each spoke pairs an offensive stat with the defense's answer to it, and
+   further out is better for both units, so wherever one shape reaches past
+   the other, that unit has the edge. */
+export function fpMatchupHTML(a, h, T, prefix) {
+  const nm = t => T[t]?.name || t;
+  const key = (t, dash, label) => `<span class="mk"><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="${esc(T[t]?.color || '#666')}" stroke-width="3"${dash ? ' stroke-dasharray="5 3"' : ''}/></svg>${esc(nm(t))} ${label}</span>`;
+  return `<div class="fp2">${[[a, h], [h, a]].map(([o, d], k) => `<div><h3 class="sh">${esc(nm(o))} offense vs ${esc(nm(d))} defense</h3>
+    <p class="mkeys">${key(o, false, 'offense')}${key(d, true, 'defense')}</p><div class="chart" id="${prefix}${k}"></div></div>`).join('')}</div>`;
+}
+export function fpMatchupDraw(a, h, T, fps, groups, prefix) {
+  const col = t => T[t]?.color || '#666';
+  [[a, h], [h, a]].forEach(([o, d], k) => {
+    const O = fps[o]?.offense, D = fps[d]?.defense;
+    if (!O || !D) return;
+    liveChart(document.getElementById(prefix + k), (el, w) => drawRadar(el, w, {
+      axes: O.axes, groups,
+      series: [{ name: `${T[d]?.name || d} defense`, color: col(d), values: D.values[0], labels: D.axes, dash: true },
+               { name: `${T[o]?.name || o} offense`, color: col(o), values: O.values[0] }],
+    }));
   });
 }

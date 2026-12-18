@@ -1,5 +1,5 @@
 import { esc, fmt, chip } from '../format.js';
-import { pairTeams, get, teamLogs, badge, H, state, toolbar, bindToolbar, teamName } from '../ui.js';
+import { pairTeams, get, teamLogs, badge, H, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw } from '../ui.js';
 import { line } from './board.js';
 
 
@@ -41,6 +41,7 @@ export async function preview(ctx, id) {
       `<li><a href="${H.player(sport, season, pid)}">${esc(pl.players[pid]?.name || pid)}</a> <span class="dim">${esc(pl.players[pid]?.pos || '')}</span><br><span>${esc(txt)}</span></li>`).join('')}</ul></div>`;
   };
 
+  const fps = Object.fromEntries([a, h].map(t => { const f = data.teams[t]?.fp; return [t, f?.[state.neutral && f?.neutral ? 'neutral' : 'all']]; }));
   const PV = pvs[id];
   const prediction = PV?.pred ? predictCard(PV.pred, pvs._model, { a, h, T, S, g, row }) : '';
   const scout = t => `<div><h3 class="sh">${badge(t, T, 'sm')} ${esc(T[t]?.name)}</h3>
@@ -58,12 +59,17 @@ export async function preview(ctx, id) {
   </section>
   ${toolbar(`Season to date through ${data.through}, shaded by rank among all teams`, S.neutral !== false)}
   ${prediction}
+  ${fps[a] && fps[h] ? `<section class="card" id="fingerprint"><h2>Fingerprint Matchups</h2>
+    ${fpMatchupHTML(a, h, T, 'pfm')}
+    ${fpLegend(S)}
+    <p class="note">Each offense's season profile laid over the defense it faces (dashed). Every spoke pairs an offensive stat with the defense's answer to it, and further out is better for both, so where the solid shape reaches past the dashed one the offense has the edge, and where the dashed one reaches further the defense does. Ranks are among all teams this season${state.neutral ? ', neutral situations' : ''}.</p></section>` : ''}
   ${scouting}
   <div id="body">
     ${matchup(a, h)}${matchup(h, a)}
     <section class="card"><h2>Recent Form</h2><div class="two">${form(a)}${form(h)}</div><p class="note">${S.id === 'nba' ? 'Points per 100 possessions' : 'EPA per play'}: offense, defense allowed, and net (offense minus defense).</p></section>
     <section class="card"><h2>Key Players</h2><div class="two">${key(a)}${key(h)}</div><p class="note">${esc(S.keyNote)}</p></section>
   </div>`;
+  if (fps[a] && fps[h]) fpMatchupDraw(a, h, T, fps, S.fpGroups, 'pfm');
   bindToolbar(() => preview(ctx, id));
 }
 
