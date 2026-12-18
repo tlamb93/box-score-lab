@@ -1,0 +1,39 @@
+const sign = (x, d) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d);
+
+export function fmt(v, f) {
+  if (v === null || v === undefined || Number.isNaN(v)) return '–';
+  switch (f) {
+    case 'text': return String(v);
+    case 'epa': return sign(v, 2);
+    case 'signed1': return sign(v, 1);
+    case 'pct': return Math.round(v * 100) + '%';
+    case 'pct0': return Math.round(v * 100) + '%';
+    case 'pct1': return (v * 100).toFixed(1) + '%';
+    case 'signedpct1': return sign(v, 1) + '%';
+    case 'num1': return v.toFixed(1);
+    case 'num2': return v.toFixed(2);
+    case 'int': return String(Math.round(v));
+    case 'sec': return v.toFixed(2) + 's';
+    case 'fieldpos': { const y = Math.round(v); return y === 50 ? 'Midfield' : y < 50 ? `Own ${y}` : `Opp ${100 - y}`; }
+    default: return String(v);
+  }
+}
+
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+export const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+
+// A value chip shaded by percentile: purple below the median, green above,
+// deeper the further from 50. `meta` feeds the tap-to-explain popover:
+// {label, med, n, pool, rank, of}.
+export function chip(cell, f, meta) {
+  const p = cell?.p;
+  const text = esc(fmt(cell?.v, f));
+  const m = meta || {};
+  const med = cell?.m ?? m.med;
+  const n = cell?.n ?? m.n;
+  const data = m.label ? ` data-l="${esc(m.label)}" data-f="${esc(f)}" data-v="${esc(cell?.v ?? '')}"${p != null ? ` data-p="${p}"` : ''}${med != null ? ` data-m="${med}"` : ''}${n ? ` data-n="${n}"` : ''}${m.pool ? ` data-pool="${esc(m.pool)}"` : ''}${cell?.rank ? ` data-r="${cell.rank}" data-of="${esc(m.of ?? '')}"` : ''} tabindex="0" role="button"` : '';
+  if (p === null || p === undefined) return `<span class="pc na"${data}><span class="v">${text}</span></span>`;
+  const t = Math.min(1, Math.abs(p - 50) / 50).toFixed(2);
+  return `<span class="pc ${p < 50 ? 'lo' : 'hi'}" style="--t:${t}"${data}><i></i><span class="v">${text}</span><span class="pv">${p}</span></span>`;
+}

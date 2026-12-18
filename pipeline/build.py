@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Build static JSON for the web app.
+
+    python pipeline/build.py nfl --season 2026
+    python pipeline/build.py nfl --season 2025 2026
+"""
+import argparse
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+ROOT = os.path.dirname(HERE)
+
+from sports import SPORTS, get  # noqa: E402
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("sport", choices=list(SPORTS))
+    ap.add_argument("--season", type=int, nargs="+", required=True)
+    ap.add_argument("--out", default=os.path.join(ROOT, "web", "data"))
+    ap.add_argument("--cache", default=os.path.join(ROOT, ".cache"))
+    ap.add_argument("--refresh", action="store_true", help="re-download data for the seasons being built")
+    args = ap.parse_args()
+
+    mod = get(args.sport)
+    for season in args.season:
+        mod.build(season, args.out, args.cache, refresh=args.refresh)
+
+    # Manifest of every sport and season that has been built.
+    manifest_path = os.path.join(args.out, "manifest.json")
+    # merge with the existing manifest: a fresh checkout rebuilds only the
+    # current seasons, and older ones stay listed (they are already online)
+    old = {}
+    if os.path.exists(manifest_path):
+        with open(manifest_path) as f:
+            old = {x["id"]: x["seasons"] for x in json.load(f).get("sports", [])}
+    manifest = {"sports": []}
+    for sid in SPORTS:
+        sdir = os.path.join(args.out, sid)
+        have = {int(s) for s in os.listdir(sdir) if s.isdigit()} if os.path.isdir(sdir) else set()
+        seasons = sorted(have | set(old.get(sid, [])), reverse=True)
+        if seasons:
+            m = get(sid).SPORT
+            manifest["sports"].append({"id": sid, "name": m["name"], "seasons": seasons})
+    with open(manifest_path, "w") as f:
+        json.dump(manifest, f, indent=1)
+    print("wrote", manifest_path)
+
+
+if __name__ == "__main__":
+    main()

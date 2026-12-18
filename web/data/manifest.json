@@ -1,0 +1,28 @@
+{
+ "sports": [
+  {
+   "id": "nfl",
+   "name": "NFL",
+   "seasons": [
+    2026,
+    2025
+   ]
+  },
+  {
+   "id": "nba",
+   "name": "NBA",
+   "seasons": [
+    2027,
+    2026
+   ]
+  },
+  {
+   "id": "cfb",
+   "name": "College Football",
+   "seasons": [
+    2026,
+    2025
+   ]
+  }
+ ]
+}

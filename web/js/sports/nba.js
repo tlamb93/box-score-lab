@@ -1,0 +1,81 @@
+// NBA: four factors, ratings and full player box scores.
+export default {
+  id: 'nba',
+  name: 'NBA',
+  periodName: 'Week',
+  daily: true, // scoreboard goes one day at a time
+  neutral: false,
+  credit: 'Data: ESPN box scores and play-by-play via the sportsdataverse project. Win probability, the luck meter, write-ups and scouting reports are this app’s own.',
+  seasonLabel: y => `${y - 1}–${String(y).slice(2)}`,
+  playerSections: [{ key: 'box', title: 'Box Score', perTeam: true }],
+  playerNote: 'Minutes are rounded. GameSc is John Hollinger’s Game Score: points, shooting efficiency, rebounds, assists, steals, blocks, fouls and turnovers in one number (about 10 is an average game, 40 is a great one). OREB%, DREB%, AST% and BLK% are estimates of the share of team chances a player used while on the floor (Basketball-Reference formulas).',
+  wpNote: 'Win probability from the score, the time left and the pregame point spread (this app’s model, fitted to the season’s results).',
+  luckNote: 'Expected score replaces each team’s three-point shooting with the league average and its free-throw shooting with its own season average: the two parts of scoring that swing most from game to game for reasons a team doesn’t control. Win chance: how often a team wins with these expected scores.',
+  periods: { n: 4, len: 720, ot: 300 },
+  rate: { label: 'Rating', fmt: 'num1', offLabel: 'ORTG', defLabel: 'DRTG', lo: 105, hi: 122, ticks: [100, 110, 120, 130], mid: 110 },
+  teamsTable: { off: ['Offense', 'ortg', 'ORTG'], def: ['Defense', 'drtg', 'DRTG'], netLabel: 'Net rating', rankBy: 'net rating (points per 100 possessions scored minus allowed)', netFmt: 'signed1' },
+  teamJumps: [['s-offense', 'Offense'], ['s-defense', 'Defense']],
+  previewMatch: [['ortg', 'drtg'], ['efg', 'o_efg'], ['fg3_pct', 'o_fg3_pct'], ['fg2_pct', 'o_fg2_pct'], ['tov_pct', 'o_tov_pct'], ['orb_pct', 'drb_pct'], ['ftr', 'o_ftr'], ['paint_100', 'o_paint_100'], ['fb_100', 'o_fb_100']],
+  scoutNote: 'Ranks are among all 30 teams this season, 1 = best for that unit. Rates are per possession or per shot, so pace doesn’t inflate them.',
+  matchupNote: 'Every opponent is scored phase against phase: shooting against shot defense (with threes and twos weighted separately), ball security against ball pressure, offensive against defensive rebounding, drawing fouls against foul discipline and transition against transition defense, at both ends. Half the score is plain team quality (net rating); the other half is style fit. Ranks in brackets are among all 30 teams.',
+  gameLabel: g => new Date(g.date + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+  compare: { label: 'GameSc', title: 'Game Score by Game', note: 'Hollinger Game Score in each game, in order.' },
+  keyPlayers(L, pl) {
+    const cols = pl.season_columns?.box || pl.columns.box;
+    const c = l => cols.findIndex(x => x.label === l);
+    const rows = Object.entries(L).filter(([, v]) => v.box?.season).map(([pid, v]) => ({ pid, s: v.box.season, g: v.box.games.length }));
+    rows.sort((a, b) => b.s[c('MIN')].v * b.g - a.s[c('MIN')].v * a.g);
+    const f1 = v => v == null ? '–' : v.toFixed(1);
+    return rows.slice(0, 5).map(({ pid, s, g }) => [pid, `${g} games · ${f1(s[c('MIN')].v)} min · ${f1(s[c('PTS')].v)} pts · ${f1(s[c('TREB')].v)} reb · ${f1(s[c('AST')].v)} ast · ${s[c('TS%')].v == null ? '–' : (s[c('TS%')].v * 100).toFixed(1) + '%'} TS · ${f1(s[c('GameSc')].v)} GameSc`]);
+  },
+  keyNote: 'The five players with the most total minutes for this team, with per-game averages.',
+  fpGroups: [
+    { name: 'Shooting', where: '(top)', color: '#d97706', spokes: [10, 11, 0, 1] },
+    { name: 'Ball control', where: '(right)', color: '#2563eb', spokes: [2, 3, 4] },
+    { name: 'Attacking', where: '(bottom)', color: '#9333ea', spokes: [5, 6, 7] },
+    { name: 'Possessions', where: '(left)', color: '#059669', spokes: [8, 9] },
+  ],
+  fpGuide: 'Reading the shape: a top-heavy shape is a team that wins with shot-making (or, on defense, shot contesting). A bulge to the right means taking care of the ball, or on defense forcing turnovers; to the bottom, getting to the rim, the line and the open floor; to the left, extra possessions from the offensive glass and three-point volume, or on defense rebounding and running teams off the line.',
+};
+
+export const GLOSSARY = {
+  'eFG%': 'Effective field goal percentage: (FGM + 0.5 × 3PM) / FGA. Counts a made three as one and a half makes.',
+  'OREB%': 'Offensive rebound percentage: share of the team’s own missed shots it rebounded (for a player, an estimate of the share he grabbed while on the floor).',
+  'ORB%': 'Offensive rebound percentage: share of the team’s own missed shots it rebounded.',
+  'DREB%': 'Defensive rebound percentage: share of the opponent’s missed shots rebounded.',
+  'Free Throw Attempt Rate': 'Free throw attempts per field goal attempt (FTA / FGA). How often a team gets to the line.',
+  'TOV%': 'Turnovers per 100 plays: TOV / (FGA + 0.44 × FTA + TOV). Lower is better.',
+  'ORTG': 'Offensive rating: points scored per 100 possessions.',
+  'DRTG': 'Defensive rating: points allowed per 100 possessions. Lower is better.',
+  'NRTG': 'Net rating: offensive minus defensive rating.',
+  'PACE': 'Possessions per 48 minutes. Not shaded: neither fast nor slow is better.',
+  'FG%': 'Field goal percentage.',
+  '3P%': 'Three-point percentage.',
+  'FT%': 'Free throw percentage.',
+  'Free Throws Made': 'Free throws made.',
+  'Free Throw Attempts': 'Free throw attempts.',
+  'Points in the Paint': 'Points scored in the paint.',
+  'Fast-Break Points': 'Points scored in transition before the defense set up.',
+  'Points off Turnovers': 'Points scored after the opponent’s turnovers.',
+  '3PA Rate': 'Share of field goal attempts taken from three. Not shaded.',
+  'Assisted FGM': 'Share of made field goals that were assisted.',
+  'Steals': 'Steals.', 'Blocks': 'Blocks.',
+  'MIN': 'Minutes played.', 'PTS': 'Points.', 'FGM': 'Field goals made.', 'FGA': 'Field goal attempts. Not shaded.',
+  '3PM': 'Three-pointers made.', '3PA': 'Three-point attempts. Not shaded.', 'FTM': 'Free throws made.', 'FTA': 'Free throw attempts.',
+  'TS%': 'True shooting percentage: points / (2 × (FGA + 0.44 × FTA)). Scoring efficiency including threes and free throws.',
+  'OREB': 'Offensive rebounds.', 'DREB': 'Defensive rebounds.', 'TREB': 'Total rebounds.', 'AST': 'Assists.', 'BLK': 'Blocks.',
+  'TOV': 'Turnovers. Lower is better.',
+  'AST%': 'Assist percentage: estimated share of teammates’ field goals he assisted while on the floor.',
+  'BLK%': 'Block percentage: estimated share of opponent two-point attempts he blocked while on the floor.',
+  'GameSc': 'Game Score (John Hollinger): PTS + 0.4 FGM − 0.7 FGA − 0.4 (FTA − FTM) + 0.7 OREB + 0.3 DREB + STL + 0.7 AST + 0.7 BLK − 0.4 PF − TOV. About 10 is an average game.',
+  'Offensive Rating': 'Points scored per 100 possessions.',
+  'Defensive Rating': 'Points allowed per 100 possessions. Lower is better.',
+  'Net Rating': 'Offensive minus defensive rating.',
+  'Pace': 'Possessions per 48 minutes.',
+  '2P%': 'Two-point field goal percentage.',
+  'Opponent TOV%': 'Share of opponent possessions ending in a turnover. Higher is better.',
+  'Steals / 100': 'Steals per 100 possessions.',
+  'Blocks / 100': 'Blocks per 100 possessions.',
+  'Paint Points / 100': 'Points in the paint per 100 possessions.',
+  'Fast-Break Points / 100': 'Fast-break points per 100 possessions.',
+};

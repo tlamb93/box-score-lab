@@ -1,0 +1,343 @@
+import { esc, chip, fmt, ord } from './format.js';
+
+export const state = { pct: false, neutral: false };
+try {
+  state.pct = localStorage.getItem('pctMode') === '1';
+  state.neutral = localStorage.getItem('neutral') === '1';
+} catch {}
+const save = () => { try { localStorage.setItem('pctMode', state.pct ? '1' : '0'); localStorage.setItem('neutral', state.neutral ? '1' : '0'); } catch {} };
+
+const cache = new Map();
+export function get(path) {
+  if (!cache.has(path)) {
+    cache.set(path, fetch(path).then(r => {
+      if (!r.ok) throw new Error(`${path}: ${r.status}`);
+      return r.json();
+    }).catch(e => { cache.delete(path); throw e; }));
+  }
+  return cache.get(path);
+}
+
+export function badge(team, teams, size = '') {
+  const t = teams?.[team] || { color: '#555', alt: '#999' };
+  return `<span class="badge ${size}" style="background:${esc(t.color)};--alt:${esc(t.alt)}" aria-hidden="true">${esc(team)}</span>`;
+}
+// A team's player logs; college puts many teams in one file (players.json shards).
+export async function teamLogs(sport, season, t, pl) {
+  const sh = pl?.shards?.[t];
+  if (!sh) return get(`data/${sport}/${season}/players/${t}.json`);
+  return (await get(`data/${sport}/${season}/players/${sh}.json`))[t] || {};
+}
+// Two teams with similar colours: give the home team its alternate colour
+// (or a neutral grey) so charts and bars can tell them apart.
+const rgb = c => { const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+const dist = (x, y) => { const p = rgb(x), q = rgb(y); return p && q ? Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) : 999; };
+const usable = c => { const p = rgb(c); return p && p[0] + p[1] + p[2] < 640; };
+export function pairTeams(T, a, h) {
+  const ca = T[a]?.color, ch = T[h]?.color;
+  if (!ca || !ch || dist(ca, ch) >= 110) return T;
+  const alt = T[h].alt;
+  const pick = usable(alt) && dist(alt, ca) >= 110 ? alt : dist('#6b7280', ca) >= 110 ? '#6b7280' : '#111827';
+  return { ...T, [h]: { ...T[h], color: pick, alt: T[h].color } };
+}
+export const seasonName = (S, y) => S?.seasonLabel ? S.seasonLabel(y) : String(y);
+export const seasonOpts = (S, seasons, cur) => seasons.map(y => `<option value="${y}" ${y === cur ? 'selected' : ''}>${esc(seasonName(S, y))}</option>`).join('');
+export const teamName = (t, teams) => teams?.[t] ? `${teams[t].city} ${teams[t].name}` : t;
+
+export const H = {
+  board: (s, y, w) => `#${s}-${y}${!w ? '' : /^\d{4}-/.test(w) ? '-d' + w : '-w' + w}`,
+  game: (s, id) => `#${s}-g-${id.replace(/_/g, '-')}`,
+  preview: (s, id) => `#${s}-m-${id.replace(/_/g, '-')}`,
+  teams: (s, y) => `#${s}-${y}-teams`,
+  team: (s, y, t) => `#${s}-t-${y}-${t}`,
+  leaders: (s, y) => `#${s}-${y}-leaders`,
+  player: (s, y, pid) => `#${s}-p-${y}-${pid}`,
+  compare: (s, y, a, b) => `#${s}-c-${y}-${a}${b ? '-vs-' + b : ''}`,
+  about: sport => sport ? `#${sport}-how-it-works` : '#how-it-works',
+};
+
+const RAMP = ['--lo:1', '--lo:.6', '--lo:.25', 'mid', '--hi:.25', '--hi:.6', '--hi:1'].map(s => {
+  if (s === 'mid') return 'var(--card)';
+  const [k, t] = s.split(':');
+  return `color-mix(in srgb, var(${k}) ${Math.round(12 + t * 88)}%, var(--card))`;
+});
+
+// Legend plus the two global switches. `neutral` false hides that switch.
+export function toolbar(compareText, neutral = true) {
+  return `<div class="tools">
+    <span class="legend"><span class="ramp">${RAMP.map(c => `<i style="background:${c}"></i>`).join('')}</span>${esc(compareText)}</span>
+    <span class="tg">
+      ${neutral ? `<button class="toggle" id="nm" aria-pressed="${state.neutral}" title="Leave out plays when either team's win probability is below 10% or above 90%">Neutral situations only</button>` : ''}
+      <button class="toggle" id="pm" aria-pressed="${state.pct}">Show percentiles</button>
+    </span>
+  </div>`;
+}
+export function bindToolbar(rerender) {
+  const body = document.getElementById('body');
+  body?.classList.toggle('pct-mode', state.pct);
+  document.getElementById('pm')?.addEventListener('click', e => {
+    state.pct = !state.pct; save();
+    e.currentTarget.setAttribute('aria-pressed', state.pct);
+    document.getElementById('body')?.classList.toggle('pct-mode', state.pct);
+  });
+  document.getElementById('nm')?.addEventListener('click', () => {
+    state.neutral = !state.neutral; save();
+    const y = scrollY; rerender().then(() => scrollTo(0, y));
+  });
+}
+
+// Section links inside a page must not change the route hash.
+export function bindJumps(root) {
+  root.querySelectorAll('[data-j]').forEach(l => l.addEventListener('click', e => {
+    e.preventDefault();
+    document.getElementById(l.getAttribute('href').slice(1))?.scrollIntoView();
+  }));
+}
+
+export function tabs(root) {
+  root.querySelectorAll('[role=tablist]').forEach(list => {
+    const btns = [...list.querySelectorAll('[role=tab]')];
+    btns.forEach(b => b.addEventListener('click', () => {
+      btns.forEach(x => {
+        x.setAttribute('aria-selected', x === b);
+        document.getElementById(x.getAttribute('aria-controls')).hidden = x !== b;
+      });
+    }));
+  });
+}
+
+// Generic data table: columns [{label, fmt}], rows [{lead, cells:[{v,p}]}].
+export function dataTable({ lead, columns, rows, cls = '' }) {
+  return `<div class="scroll"><table class="pt ${cls}"><thead><tr><th class="lbl">${esc(lead)}</th>${columns.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead>
+  <tbody>${rows.map(r => `<tr class="${r.cls || ''}"><td class="lbl ${r.indent ? 'ind' : ''}">${r.lead}</td>${r.cells.map((c, i) => `<td>${chip(c, columns[i].fmt)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+/* ---------- charts (SVG drawn at the element's width) ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const observers = new Set();
+export function liveChart(el, draw) {
+  const ro = new ResizeObserver(() => draw(el, el.clientWidth));
+  ro.observe(el);
+  observers.add(ro);
+}
+export function dropCharts() { observers.forEach(o => o.disconnect()); observers.clear(); }
+
+export function drawWP(el, w, { pts, home, away, teams, marks, periods }) {
+  const P = periods || { n: 4, len: 900, ot: 600 };
+  const REG = P.n * P.len;
+  const h = Math.max(162, Math.min(234, w * 0.42));
+  const m = { l: 40, r: 10, t: 12, b: 24 };
+  const xmax = Math.max(REG, pts[pts.length - 1][0], P.total || 0);
+  const X = x => m.l + (x / xmax) * (w - m.l - m.r);
+  const Y = y => m.t + (1 - y) * (h - m.t - m.b);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  const area = `${line}L${X(pts[pts.length - 1][0])},${Y(0.5)}L${X(pts[0][0])},${Y(0.5)}Z`;
+  const hc = teams[home]?.color || '#2f7d32', ac = teams[away]?.color || '#5b2fbf';
+  const qs = Array.from({ length: P.n }, (_, i) => (i + 1) * P.len);
+  for (let t = REG + P.ot; t <= xmax + 1 && xmax > REG; t += P.ot) qs.push(t);
+  if (xmax > REG && qs[qs.length - 1] < xmax) qs.push(xmax);
+  const ql = ['Q1', 'Q2', 'Q3', 'Q4', 'OT', '2OT', '3OT', '4OT'];
+  const at = x => { let best = pts[0]; for (const p of pts) if (p[0] <= x) best = p; return best[1]; };
+  const id = 'c' + Math.random().toString(36).slice(2, 8);
+  el.innerHTML = `<svg xmlns="${NS}" width="${w}" height="${h}" role="img" aria-label="Win probability through the game">
+    <defs><clipPath id="${id}t"><rect x="0" y="0" width="${w}" height="${Y(0.5)}"/></clipPath><clipPath id="${id}b"><rect x="0" y="${Y(0.5)}" width="${w}" height="${h}"/></clipPath></defs>
+    ${[0, 0.25, 0.5, 0.75, 1].map(y => `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(y)}" y2="${Y(y)}" class="grid ${y === 0.5 ? 'mid' : ''}"/>`).join('')}
+    ${qs.map((q, i) => `<line x1="${X(q)}" x2="${X(q)}" y1="${m.t}" y2="${h - m.b}" class="grid"/><text x="${X(q - (i < P.n ? P.len : Math.min(P.ot, q - (qs[i - 1] || 0))) / 2)}" y="${h - 6}" class="ax" text-anchor="middle">${ql[i]}</text>`).join('')}
+    <path d="${area}" fill="${hc}" opacity=".35" clip-path="url(#${id}t)"/>
+    <path d="${area}" fill="${ac}" opacity=".35" clip-path="url(#${id}b)"/>
+    <path d="${line}" fill="none" class="wpl"/>
+    <text x="${m.l - 6}" y="${Y(1) + 10}" class="ax" text-anchor="end">${esc(home)}</text>
+    <text x="${m.l - 6}" y="${Y(0.5) + 4}" class="ax" text-anchor="end">50%</text>
+    <text x="${m.l - 6}" y="${Y(0)}" class="ax" text-anchor="end">${esc(away)}</text>
+    ${(marks || []).map((k, i) => k.x == null ? '' : `<g class="mk"><circle cx="${X(k.x)}" cy="${Y(at(k.x))}" r="9"/><text x="${X(k.x)}" y="${Y(at(k.x)) + 4}" text-anchor="middle">${i + 1}</text></g>`).join('')}
+  </svg>`;
+}
+
+export function drawTrend(el, w, { games, color }) {
+  const h = 198, m = { l: 40, r: 12, t: 14, b: 26 };
+  const vals = games.flatMap(g => [g.off, g.def]).filter(v => v != null);
+  const lo = Math.min(-0.3, ...vals), hi = Math.max(0.3, ...vals);
+  const n = games.length;
+  const X = i => m.l + (n === 1 ? 0.5 : i / (n - 1)) * (w - m.l - m.r);
+  const Y = v => m.t + (hi - v) / (hi - lo) * (h - m.t - m.b);
+  const path = k => games.map((g, i) => g[k] == null ? '' : `${i && games[i - 1][k] != null ? 'L' : 'M'}${X(i).toFixed(1)},${Y(g[k]).toFixed(1)}`).join('');
+  const ticks = [-0.4, -0.2, 0, 0.2, 0.4].filter(t => t >= lo && t <= hi);
+  el.innerHTML = `<svg xmlns="${NS}" width="${w}" height="${h}" role="img" aria-label="Offensive and defensive EPA per play by game">
+    ${ticks.map(t => `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(t)}" y2="${Y(t)}" class="grid ${t === 0 ? 'mid' : ''}"/><text x="${m.l - 6}" y="${Y(t) + 4}" class="ax" text-anchor="end">${fmt(t, 'epa')}</text>`).join('')}
+    ${games.map((g, i) => (n <= 12 || i % 2 === 0) ? `<text x="${X(i)}" y="${h - 6}" class="ax" text-anchor="middle">${g.week}</text>` : '').join('')}
+    <path d="${path('off')}" fill="none" stroke="${color}" stroke-width="2.5"/>
+    <path d="${path('def')}" fill="none" stroke="var(--mute)" stroke-width="2" stroke-dasharray="5 4"/>
+    ${games.map((g, i) => g.off == null ? '' : `<circle cx="${X(i)}" cy="${Y(g.off)}" r="3.5" fill="${color}"><title>Wk ${g.week} vs ${g.opp}: offense ${fmt(g.off, 'epa')}</title></circle>`).join('')}
+    ${games.map((g, i) => g.def == null ? '' : `<circle cx="${X(i)}" cy="${Y(g.def)}" r="3" fill="var(--mute)"><title>Wk ${g.week} vs ${g.opp}: defense allowed ${fmt(g.def, 'epa')}</title></circle>`).join('')}
+  </svg>`;
+}
+
+/* ---------- tap-to-explain popover ---------- */
+let glossary = {};
+export function setGlossary(g) { glossary = g || {}; }
+const defOf = l => glossary[l] || glossary[l.replace(/ \/ game$/, '').replace(/ allowed$/, '')] || '';
+
+let pop;
+function closePop() { pop?.remove(); pop = null; }
+function openPop(el) {
+  closePop();
+  const d = el.dataset;
+  const label = d.l, f = d.f;
+  const v = d.v === '' ? null : isNaN(+d.v) ? d.v : +d.v;
+  const lines = [];
+  if (d.p) lines.push(`<b>${ord(+d.p)} percentile</b>${d.n ? ` of ${(+d.n).toLocaleString()} ${esc(d.pool || '')}` : d.pool ? ' ' + esc(d.pool) : ''}`);
+  if (d.r) lines.push(`Rank <b>#${d.r}</b> of ${esc(d.of || '')}`);
+  if (d.m) lines.push(`Season median: ${esc(fmt(+d.m, f))}`);
+  const def = defOf(label);
+  pop = document.createElement('div');
+  pop.className = 'pop';
+  pop.setAttribute('role', 'dialog');
+  pop.innerHTML = `<button class="x" aria-label="Close">×</button><h4>${esc(label)}</h4><p class="pvl">${esc(fmt(v, f))}</p>${lines.map(l => `<p>${l}</p>`).join('')}${def ? `<p class="def">${esc(def)}</p>` : ''}`;
+  document.body.append(pop);
+  const r = el.getBoundingClientRect();
+  const w = Math.min(320, innerWidth - 24);
+  pop.style.width = w + 'px';
+  pop.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2)) + 'px';
+  const below = r.bottom + 8, h = pop.offsetHeight;
+  pop.style.top = (below + h < innerHeight - 8 ? below : Math.max(8, r.top - h - 8)) + 'px';
+  pop.querySelector('.x').onclick = closePop;
+  pop.querySelector('.x').focus({ preventScroll: true });
+}
+document.addEventListener('click', e => {
+  const c = e.target.closest('.pc[data-l]');
+  if (c) { e.preventDefault(); openPop(c); return; }
+  if (pop && !e.target.closest('.pop')) closePop();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closePop();
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.pc[data-l]')) { e.preventDefault(); openPop(e.target); }
+});
+addEventListener('scroll', () => closePop(), { passive: true });
+addEventListener('hashchange', closePop);
+
+/* ---------- sticky header height (for sticky section bars) ---------- */
+const hdr = document.querySelector('header.top');
+if (hdr) new ResizeObserver(() => document.documentElement.style.setProperty('--hh', hdr.offsetHeight + 'px')).observe(hdr);
+
+/* ---------- loading skeleton ---------- */
+export function skeleton(kind = 'page') {
+  const card = n => `<div class="sk card">${'<div class="skl"></div>'.repeat(n)}</div>`;
+  return `<div class="sk-hero"></div>${kind === 'board' ? '<div class="games">' + '<div class="sk game"><div class="skl"></div><div class="skl"></div></div>'.repeat(6) + '</div>' : card(6) + card(8)}`;
+}
+
+/* ---------- percentile fingerprint (radar) ---------- */
+// series: [{name, color, values:[0-100 or null]}], axes: [labels]
+export function drawRadar(el, w, { axes, series, groups = [] }) {
+  const h = Math.min(w, 380);
+  const n = axes.length;
+  const ang = i => -Math.PI / 2 + (i / n) * Math.PI * 2;
+  const narrow = w < 380;
+  const lines = a => narrow && a.includes(' ') ? [a.slice(0, a.indexOf(' ')), a.slice(a.indexOf(' ') + 1)] : [a];
+  const halfW = a => Math.max(...lines(a).map(l => l.length)) * 3.35;
+  const LH = 12;
+  const maxSide = Math.max(...axes.map((a, i) => Math.abs(Math.cos(ang(i))) * halfW(a)));
+  const cx = w / 2, cy = h / 2, R = Math.max(60, Math.min(w / 2 - 10 - 2 * maxSide, h / 2 - 34));
+  const pt = (i, v) => [cx + Math.cos(ang(i)) * R * v / 100, cy + Math.sin(ang(i)) * R * v / 100];
+  const ring = v => axes.map((_, i) => pt(i, v).map(x => x.toFixed(1)).join(',')).join(' ');
+  const colorOf = i => groups.find(g => g.spokes.includes(i))?.color;
+  // a wedge behind each group of spokes, from half a spoke before its first to half after its last
+  const wedge = g => {
+    const first = g.spokes[0], last = g.spokes[g.spokes.length - 1];
+    const a0 = ang(first - 0.5), a1 = ang((last < first ? last + n : last) + 0.5);
+    const p0 = [cx + Math.cos(a0) * R, cy + Math.sin(a0) * R], p1 = [cx + Math.cos(a1) * R, cy + Math.sin(a1) * R];
+    return `<path d="M${cx},${cy}L${p0[0].toFixed(1)},${p0[1].toFixed(1)}A${R},${R} 0 0 1 ${p1[0].toFixed(1)},${p1[1].toFixed(1)}Z" fill="${g.color}" fill-opacity=".09"/>`;
+  };
+  el.innerHTML = `<svg xmlns="${NS}" width="${w}" height="${h}" role="img" aria-label="Percentile fingerprint">
+    ${groups.map(wedge).join('')}
+    ${[25, 50, 75, 100].map(v => `<polygon points="${ring(v)}" class="grid ${v === 50 ? 'mid' : ''}" fill="none"/>`).join('')}
+    ${axes.map((a, i) => { const [x, y] = pt(i, 100); const L = lines(a);
+      const c = Math.cos(ang(i)), sn = Math.sin(ang(i));
+      const d = R + 8 + Math.abs(c) * halfW(a) + Math.abs(sn) * (L.length * LH) / 2;
+      const lx = cx + c * d, ly = cy + sn * d - (L.length - 1) * LH / 2 + 4;
+      const col = colorOf(i) ? ` style="fill:${colorOf(i)};font-weight:600"` : '';
+      return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="grid"/><text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" class="ax" text-anchor="middle"${col}>${L.map((l, k) => `<tspan x="${lx.toFixed(1)}" dy="${k ? LH : 0}">${esc(l)}</tspan>`).join('')}</text>`; }).join('')}
+    ${series.map(s => `<polygon points="${s.values.map((v, i) => pt(i, v ?? 50).map(x => x.toFixed(1)).join(',')).join(' ')}" fill="${s.color}" fill-opacity=".2" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round"/>
+      ${s.values.map((v, i) => { const [x, y] = pt(i, v ?? 50); return `<circle cx="${x}" cy="${y}" r="3.5" fill="${s.color}"><title>${esc(s.name)} ${esc(axes[i])}: ${v == null ? 'n/a' : ord(Math.round(v)) + ' percentile'}</title></circle>`; }).join('')}`).join('')}
+  </svg>`;
+}
+
+export const fpLegend = S => S.fpGroups ? `<p class="fpl">${S.fpGroups.map(g => `<span><i style="background:${g.color}"></i><b>${esc(g.name)}</b> ${esc(g.where)}</span>`).join('')}</p>
+  <p class="note">${esc(S.fpGuide)}</p>` : '';
+
+/* ---------- season story: margin bars + EPA lines ---------- */
+export function drawSeason(el, w, { games, color, rate, label = g => 'Wk ' + g.week, axis = g => g.week }) {
+  const RT = rate || { lo: -0.3, hi: 0.3, ticks: [-0.2, 0, 0.2], fmt: 'epa', mid: 0 };
+  const h = 252, m = { l: 40, r: 12, t: 12, b: 26 };
+  const bandH = 81;
+  const n = games.length;
+  const X = i => m.l + (n === 1 ? 0.5 : (i + 0.5) / n) * (w - m.l - m.r);
+  const bw = Math.max(6, Math.min(26, (w - m.l - m.r) / n * 0.6));
+  const maxM = Math.max(14, ...games.map(g => Math.abs((g.us ?? 0) - (g.them ?? 0))));
+  const mid = m.t + bandH / 2;
+  const vals = games.flatMap(g => [g.off, g.def]).filter(v => v != null);
+  const lo = Math.min(RT.lo, ...vals), hi = Math.max(RT.hi, ...vals);
+  const top = m.t + bandH + 16;
+  const Y = v => top + (hi - v) / (hi - lo) * (h - top - m.b);
+  const path = k => games.map((g, i) => g[k] == null ? '' : `${i && games[i - 1][k] != null ? 'L' : 'M'}${X(i).toFixed(1)},${Y(g[k]).toFixed(1)}`).join('');
+  el.innerHTML = `<svg xmlns="${NS}" width="${w}" height="${h}" role="img" aria-label="Season results and EPA per play by game">
+    <line x1="${m.l}" x2="${w - m.r}" y1="${mid}" y2="${mid}" class="grid mid"/>
+    <text x="${m.l - 6}" y="${m.t + 10}" class="ax" text-anchor="end">Won</text><text x="${m.l - 6}" y="${m.t + bandH}" class="ax" text-anchor="end">Lost</text>
+    ${games.map((g, i) => { if (g.us == null) return ''; const d = g.us - g.them; const bh = Math.max(3, Math.abs(d) / maxM * (bandH / 2 - 4));
+      return `<rect x="${X(i) - bw / 2}" y="${d >= 0 ? mid - bh : mid}" width="${bw}" height="${bh}" rx="2" class="${d > 0 ? 'win' : d < 0 ? 'loss' : ''}"><title>${label(g)} ${g.home ? 'vs' : '@'} ${g.opp}: ${d > 0 ? 'W' : d < 0 ? 'L' : 'T'} ${g.us}–${g.them}</title></rect>`; }).join('')}
+    ${RT.ticks.filter(t => t >= lo && t <= hi).map(t => `<line x1="${m.l}" x2="${w - m.r}" y1="${Y(t)}" y2="${Y(t)}" class="grid ${t === RT.mid ? 'mid' : ''}"/><text x="${m.l - 6}" y="${Y(t) + 4}" class="ax" text-anchor="end">${fmt(t, RT.fmt)}</text>`).join('')}
+    <path d="${path('off')}" fill="none" stroke="${color}" stroke-width="2.5"/>
+    <path d="${path('def')}" fill="none" stroke="var(--mute)" stroke-width="2" stroke-dasharray="5 4"/>
+    ${games.map((g, i) => g.off == null ? '' : `<circle cx="${X(i)}" cy="${Y(g.off)}" r="3.5" fill="${color}"><title>${label(g)}: offense ${fmt(g.off, RT.fmt)}</title></circle>`).join('')}
+    ${games.map((g, i) => (n <= 12 || i % Math.ceil(n / 12) === 0) ? `<text x="${X(i)}" y="${h - 6}" class="ax" text-anchor="middle">${axis(g, i)}</text>` : '').join('')}
+  </svg>`;
+}
+
+/* ---------- small helpers ---------- */
+export const meta = (label, pool, extra = {}) => ({ label, pool, ...extra });
+
+/* ---------- sortable tables ----------
+   Every player/team table (table.pt) sorts by tapping a column header:
+   high to low, then low to high, then back to the original order. Total
+   rows (.tot) stay at the bottom; group split lines show only in the
+   original order. */
+const cellKey = td => {
+  if (!td) return null;
+  const t = (td.querySelector('.v') || td).textContent.trim();
+  if (!t || t === '–' || t === '-') return null;
+  const n = parseFloat(t.replace(/^−/, '-').replace(/[+%,]/g, ''));
+  return /^[-−+]?\.?\d/.test(t) && !Number.isNaN(n) ? n : t.toLowerCase();
+};
+export function enableSorting(root = document) {
+  root.addEventListener('click', e => {
+    const th = e.target.closest('table.pt:not(.bd) > thead th');
+    if (!th || e.target.closest('a,button')) return;
+    const table = th.closest('table');
+    const tb = table.tBodies[0];
+    if (!tb) return;
+    const col = [...th.parentNode.children].indexOf(th);
+    const rows = [...tb.rows];
+    rows.forEach((r, i) => { if (r.dataset.i == null) { r.dataset.i = i; r.dataset.split = r.classList.contains('split') ? 1 : ''; } });
+    const state = th.getAttribute('aria-sort');
+    const next = state === 'descending' ? 'ascending' : state === 'ascending' ? 'none' : 'descending';
+    table.querySelectorAll('thead th[aria-sort]').forEach(h => h.removeAttribute('aria-sort'));
+    const body = rows.filter(r => !r.classList.contains('tot'));
+    const tot = rows.filter(r => r.classList.contains('tot'));
+    let order;
+    if (next === 'none') order = body.sort((a, b) => a.dataset.i - b.dataset.i);
+    else {
+      th.setAttribute('aria-sort', next);
+      const dir = next === 'descending' ? -1 : 1;
+      const keyed = body.map(r => [r, cellKey(r.cells[col])]);
+      const text = keyed.some(([, k]) => typeof k === 'string');
+      order = keyed.sort(([ra, a], [rb, b]) => {
+        if (a === null && b === null) return ra.dataset.i - rb.dataset.i;
+        if (a === null) return 1;
+        if (b === null) return -1;
+        const c = text ? String(a).localeCompare(String(b), undefined, { numeric: true }) * (col === 0 ? -1 : 1) : a - b;
+        return c * dir || ra.dataset.i - rb.dataset.i;
+      }).map(([r]) => r);
+    }
+    order.forEach(r => r.classList.toggle('split', next === 'none' && r.dataset.split === '1'));
+    tb.append(...order, ...tot);
+  });
+}
