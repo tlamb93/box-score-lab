@@ -708,7 +708,7 @@ def _season_row(sub):
             "orb": tot["orb"] / n, "drb": tot["drb"] / n, "trb": tot["trb"] / n, "ast": tot["ast"] / n, "blk": tot["blk"] / n, "stl": tot["stl"] / n,
             "tov": tot["tov"] / n, "orb_pct": wavg("orb_pct"), "drb_pct": wavg("drb_pct"), "ast_pct": wavg("ast_pct"),
             "blk_pct": wavg("blk_pct"), "tov_pct": tot["tov"] / (tot["fga"] + 0.44 * tot["fta"] + tot["tov"]) if tot["fga"] + tot["fta"] + tot["tov"] else None,
-            "gmsc": sub["gmsc"].mean(), "usg": wavg("usg")}
+            "gmsc": sub["gmsc"].mean(), "carry": sub["carry"].mean(), "usg": wavg("usg")}
     return vals, tot, n
 
 
@@ -839,7 +839,7 @@ def _players(base, pg, PP, tg, gid_of, box_cols):
     # one row per player for leaders: combine teams
     agg = pg.groupby("pid")
     L = pd.DataFrame({"n": agg.size(), "mp": agg["mp"].mean(), "pts": agg["pts"].mean(), "ast": agg["ast"].mean(),
-                      "trb": agg["trb"].mean(), "blk": agg["blk"].mean(), "stl": agg["stl"].mean(), "gmsc": agg["gmsc"].mean(),
+                      "trb": agg["trb"].mean(), "blk": agg["blk"].mean(), "stl": agg["stl"].mean(), "gmsc": agg["gmsc"].mean(), "carry": agg["carry"].mean(),
                       "fga": agg["fga"].sum(), "fta": agg["fta"].sum(), "ptot": agg["pts"].sum(),
                       "fg3m": agg["fg3m"].sum(), "fg3a": agg["fg3a"].sum()})
     L["ts"] = L["ptot"] / (2 * (L["fga"] + 0.44 * L["fta"]))
@@ -859,7 +859,7 @@ def _players(base, pg, PP, tg, gid_of, box_cols):
     leaders = {
         "Scoring": [lst("pts", "Points per game", "num1"), lst("ts", "True shooting %", "pct1", shooters, f"{need_g} games, 8 FGA per game"),
                     lst("fg3_pct", "3P%", "pct1", lambda d: d["fg3a"] >= 3 * d["n"], f"{need_g} games, 3 3PA per game")],
-        "Impact": [lst("gmsc", "Game Score per game", "num1"), lst("usg", "Usage rate", "pct1")],
+        "Impact": [lst("gmsc", "Game Score per game", "num1"), lst("carry", "Carry per game", "signed1"), lst("usg", "Usage rate", "pct1")],
         "Playmaking": [lst("ast", "Assists per game", "num1"), lst("ast_pct", "Assist %", "pct1")],
         "Rebounding": [lst("trb", "Rebounds per game", "num1"), lst("orb_pct", "Offensive rebound %", "pct1"),
                        lst("drb_pct", "Defensive rebound %", "pct1")],
@@ -887,6 +887,7 @@ def _day_leaders(pg, gid_of, n=15):
         rt = sub[sub["mp"] >= DAY_MIN_RTG]
         out[d] = [
             {"label": "Game Score", "fmt": "num1", "rows": rows(sub, "gmsc")},
+            {"label": "Carry", "fmt": "signed1", "rows": rows(sub, "carry")},
             {"label": "Points", "fmt": "int", "rows": rows(sub, "pts")},
             {"label": "Offensive rating", "fmt": "num1", "min": f"{DAY_MIN_RTG}+ minutes, {DAY_MIN_POSS}+ possessions used", "rows": rows(rt[rt["poss_used"] >= DAY_MIN_POSS], "ortg_p")},
             {"label": "Defensive rating", "fmt": "num1", "min": f"{DAY_MIN_RTG}+ minutes · lower is better", "rows": rows(rt, "drtg_p", low=True)},

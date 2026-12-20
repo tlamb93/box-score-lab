@@ -109,7 +109,27 @@ def player_games(pb, tg):
     # Usage rate (for write-ups and leaders, not the box score)
     d["usg"] = _rate((d["fga"] + 0.44 * d["fta"] + d["tov"]) * (tmp / 5),
                      mp * (tm["fga"].to_numpy() + 0.44 * tm["fta"].to_numpy() + tm["tov"].to_numpy()))
+    _carry(d, tm["poss"].to_numpy(dtype=float), tmp)
     return d
+
+
+CARRY_GAP = 0.05  # replacement shooter: league TS% minus 5 points
+
+
+def _carry(d, t_poss, team_mp):
+    """Carry: points added over a replacement-level player handling the same
+    load. Load = possessions used = team possessions x USG% x share of the
+    game played; efficiency = TS% against a replacement TS% (league TS% this
+    season minus 5 points). Carry = load x 2 x (TS% - replacement TS%).
+    A player with no shots or free throws has a TS% of 0 on whatever load he
+    used (turnovers)."""
+    att = d["fga"] + 0.44 * d["fta"]
+    lg = d["pts"].sum() / (2 * att.sum()) if att.sum() else 0.55
+    d.attrs["carry_repl"] = lg - CARRY_GAP
+    load = t_poss * d["usg"].fillna(0).to_numpy() * _rate(d["mp"].to_numpy(), team_mp / 5)
+    ts = np.where(att.to_numpy() > 0, d["ts"].to_numpy(dtype=float), 0.0)
+    d["carry_load"] = np.nan_to_num(load)
+    d["carry"] = np.nan_to_num(load) * 2 * (np.nan_to_num(ts) - (lg - CARRY_GAP))
 
 
 def _ratings(d, tm, team_mp):
@@ -165,7 +185,7 @@ def _ratings(d, tm, team_mp):
 # Box score: (key, label, format, direction, qualify) where qualify is
 # (column, minimum) needed for the cell to be shaded; None = minutes only.
 BOX = [
-    ("mp", "MIN", "int", 0, None), ("gmsc", "GameSc", "num1", 1, None),
+    ("mp", "MIN", "int", 0, None), ("gmsc", "GameSc", "num1", 1, None), ("carry", "Carry", "signed1", 1, None),
     ("usg", "USG%", "pct1", 0, None),
     ("pts", "PTS", "int", 1, None),
     ("trb", "TREB", "int", 1, None), ("ast", "AST", "int", 1, None),
