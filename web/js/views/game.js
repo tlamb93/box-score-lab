@@ -1,5 +1,5 @@
 import { esc, fmt, chip, ord } from '../format.js';
-import { pairTeams, get, badge, H, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw } from '../ui.js';
+import { pairTeams, get, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw } from '../ui.js';
 import { options, explorer } from './fourth.js';
 
 export async function game(ctx, id) {
@@ -116,7 +116,7 @@ export async function game(ctx, id) {
   const ac = T[a]?.color || '#333', hc = T[h]?.color || '#333';
   app.innerHTML = `
   <section class="gh" style="--ac:${esc(ac)};--hc:${esc(hc)}">
-    <a class="back" href="${H.board(sport, season, g.day || g.week)}">‹ ${esc(S.name)} ${esc(g.week_label)}</a>
+    ${crumbs([[S.name, H.board(sport, season)], [g.week_label, H.board(sport, season, g.day || g.week)], [`${a} ${as}, ${h} ${hs}`]])}
     <div class="score">${side(a)}<div class="pts"><span class="${as < hs ? 'lose' : ''}">${as}</span><small>FINAL${g.ot ? '/OT' : ''}</small><span class="${hs < as ? 'lose' : ''}">${hs}</span></div>${side(h)}</div>
     <p class="sub">${esc(date)}${g.venue ? ' · ' + esc(g.venue) : ''}</p>
   </section>

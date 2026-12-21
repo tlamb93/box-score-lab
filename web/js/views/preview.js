@@ -1,5 +1,5 @@
 import { esc, fmt, chip } from '../format.js';
-import { pairTeams, get, teamLogs, badge, H, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw } from '../ui.js';
+import { pairTeams, get, teamLogs, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw } from '../ui.js';
 import { line } from './board.js';
 
 
@@ -52,7 +52,7 @@ export async function preview(ctx, id) {
 
   app.innerHTML = `
   <section class="gh">
-    <a class="back" href="${H.board(sport, season, wk.date || wk.week)}">‹ ${esc(ctx.S.name)} ${esc(wk.short || wk.label)}</a>
+    ${crumbs([[ctx.S.name, H.board(sport, season)], [wk.short || wk.label, H.board(sport, season, wk.date || wk.week)], ['Preview']])}
     <div class="score">${[a, '@', h].map(t => t === '@' ? `<div class="pts"><small>${esc(when.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}<br>${g.time ? esc(when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })) : ''}</small></div>`
       : `<a class="side" href="${H.team(sport, season, t)}">${badge(t, T, 'lg')}<span class="city">${esc(T[t]?.city)}</span><span class="tn">${esc(T[t]?.name)}</span><span class="city">${esc(data.teams[t]?.record || '')}</span></a>`).join('')}</div>
     <p class="sub">Preview${g.venue ? ' · ' + esc(g.venue) : ''}${line(g) ? ' · ' + esc(line(g)) : ''}</p>

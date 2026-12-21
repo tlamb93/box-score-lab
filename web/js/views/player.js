@@ -1,5 +1,5 @@
 import { esc, chip, fmt, ord } from '../format.js';
-import { get, teamLogs, badge, H, toolbar, bindToolbar, teamName, meta, liveChart, drawRadar } from '../ui.js';
+import { get, teamLogs, badge, H, crumbs, toolbar, bindToolbar, teamName, meta, liveChart, drawRadar } from '../ui.js';
 
 export async function player(ctx, season, pid) {
   const { sport, app, S } = ctx;
@@ -29,7 +29,7 @@ export async function player(ctx, season, pid) {
   const color = T[team]?.color || '#2563eb';
   app.innerHTML = `
   <section class="gh th" style="--tc:${esc(T[team]?.color || '#333')}">
-    <a class="back" href="${H.team(sport, season, team)}">‹ ${esc(teamName(team, T))}</a>
+    ${crumbs([[S.name, H.board(sport, season)], [teamName(team, T), H.team(sport, season, team)], [p.name]])}
     <div class="thd">${badge(team, T, 'lg')}<div><span class="city">${esc([p.pos, p.teams.map(t => T[t]?.name || t).join(' → ')].filter(Boolean).join(' · '))}</span><h1>${esc(p.name)}</h1><p>${esc(S.seasonLabel ? S.seasonLabel(season) : season)} game log · <a class="cmpbtn" href="${H.compare(sport, season, pid, '')}">Compare with another player ›</a></p></div></div>
   </section>
   ${toolbar(`Each game shaded against every qualifying player-game that season up to that ${S.daily ? 'day' : 'week'}`, false)}

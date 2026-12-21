@@ -1,5 +1,5 @@
 import { esc, fmt, chip, ord } from '../format.js';
-import { get, teamLogs, badge, H, seasonOpts, seasonName, state, toolbar, bindToolbar, bindJumps, liveChart, drawSeason, drawRadar, fpLegend, teamName, meta } from '../ui.js';
+import { get, teamLogs, badge, H, crumbs, seasonOpts, seasonName, state, toolbar, bindToolbar, bindJumps, liveChart, drawSeason, drawRadar, fpLegend, teamName, meta } from '../ui.js';
 
 const variant = t => t.sections[state.neutral && t.sections.neutral ? 'neutral' : 'all'];
 const find = (t, key, title) => {
@@ -86,7 +86,7 @@ export async function team(ctx, season, t) {
 
   app.innerHTML = `
   <section class="gh th" style="--tc:${esc(color)};--ac:${esc(color)};--hc:${esc(T[t]?.alt || color)}">
-    <a class="back" href="${H.teams(sport, season)}">‹ ${esc(seasonName(S, season))} Teams</a>
+    ${crumbs([[S.name, H.board(sport, season)], [`${seasonName(S, season)} Teams`, H.teams(sport, season)], [T[t]?.name || t]])}
     <div class="thd">${badge(t, T, 'lg')}<div><span class="city">${esc(T[t]?.city)}</span><h1>${esc(T[t]?.name)}</h1><p>${esc(d.record)} · ${esc(seasonName(S, season))} season through ${esc(data.through)}</p></div></div>
   </section>
   <nav class="jump sticky" aria-label="Sections"><a href="#scout" data-j>Scouting</a><a href="#matchups" data-j>Matchups</a><a href="#trend" data-j>Season</a><a href="#fingerprint" data-j>Fingerprint</a><a href="#games" data-j>Games</a>${S.teamJumps.map(([id, l]) => `<a href="#${id}" data-j>${esc(l)}</a>`).join('')}<a href="#roster" data-j>Players</a></nav>

@@ -90,7 +90,7 @@ function dayBoard(ctx, season, idx, date) {
   centerChip(app.querySelector('.days [aria-current]'));
 }
 
-function card(sport, g, teams) {
+export function card(sport, g, teams) {
   const fin = g.status === 'final';
   const P = !fin && g.proj;
   const wp = t => P ? (t === g.home ? P.wp_h : 1 - P.wp_h) : null;

@@ -439,4 +439,54 @@ export function tidy(root) {
   stickyHeads(root);
   const st = document.querySelector('.jump.sticky');
   document.documentElement.style.setProperty('--jh', st ? st.offsetHeight + 'px' : '0px');
+  scrollSpy(st);
 }
+
+/* ---------- breadcrumbs: [[label, href], ..., [label]] ---------- */
+export const crumbs = list => `<nav class="crumbs" aria-label="Breadcrumb">${list.map(([l, href], i) =>
+  href && i < list.length - 1 ? `<a href="${href}">${esc(l)}</a>` : `<span aria-current="page">${esc(l)}</span>`).join('<span class="sep" aria-hidden="true">›</span>')}</nav>`;
+
+/* ---------- sticky section menu: highlight the section on screen ---------- */
+let spy;
+function scrollSpy(nav) {
+  spy?.disconnect(); spy = null;
+  if (!nav) return;
+  const links = [...nav.querySelectorAll('a[href^="#"]')];
+  const secs = links.map(a => document.getElementById(a.getAttribute('href').slice(1))).filter(Boolean);
+  if (!secs.length) return;
+  const vis = new Set();
+  const mark = () => {
+    const top = secs.find(s => vis.has(s));
+    links.forEach(a => {
+      const on = top && a.getAttribute('href') === '#' + top.id;
+      a.classList.toggle('on', !!on);
+      if (on && (a.offsetLeft < nav.scrollLeft || a.offsetLeft + a.offsetWidth > nav.scrollLeft + nav.clientWidth))
+        nav.scrollTo({ left: a.offsetLeft - nav.clientWidth / 3, behavior: 'smooth' });
+    });
+  };
+  const off = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hh')) || 90) + nav.offsetHeight + 8;
+  spy = new IntersectionObserver(es => { es.forEach(e => e.isIntersecting ? vis.add(e.target) : vis.delete(e.target)); mark(); },
+    { rootMargin: `-${off}px 0px -55% 0px` });
+  secs.forEach(s => spy.observe(s));
+}
+
+/* ---------- swipe the scoreboard left/right to change week or day ---------- */
+let sx = null;
+document.addEventListener('touchstart', e => {
+  const t = e.touches[0];
+  sx = e.touches.length === 1 && !e.target.closest('.scroll,.weeks,.wlg,.jump,input,select,.srch') && document.querySelector('#app .weeks [aria-current]') ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+}, { passive: true });
+document.addEventListener('touchend', e => {
+  if (!sx) return;
+  const t = e.changedTouches[0], dx = t.clientX - sx.x, dy = t.clientY - sx.y;
+  const quick = Date.now() - sx.at < 600;
+  sx = null;
+  if (!quick || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const curr = document.querySelector('#app .weeks [aria-current]');
+  const to = dx < 0 ? curr?.nextElementSibling : curr?.previousElementSibling;
+  if (to?.href) {
+    const app = document.getElementById('app'), c = dx < 0 ? 'sw-l' : 'sw-r';
+    app.classList.add(c); setTimeout(() => app.classList.remove(c), 800);
+    location.hash = to.getAttribute('href');
+  }
+}, { passive: true });
