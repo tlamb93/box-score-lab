@@ -8,6 +8,7 @@ games only, so a blowout of an FCS team doesn't count as a normal game.
 """
 import os
 import time
+import json
 import urllib.request
 from datetime import datetime, timezone
 
@@ -263,10 +264,49 @@ def build(season, out_dir, cache_dir, refresh=False):
         "sport": "cfb", "season": season,
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "current_week": nfl._current_week(weeks),
-        "teams": teams, "has_teams": True, "bundled": True,
+        "teams": teams, "has_teams": True, "bundled": True, "rankings": _rankings(season, info, codes, cache_dir),
         "weeks": [{"week": w, "label": label(w), "dates": _dates(weeks[w]), "games": weeks[w], "leaders": wl.get(w)} for w in sorted(weeks)],
     })
     print(f"cfb {season}: {sum(len(v) for v in weeks.values())} games, {len(played)} with stats, {len(fbs)} FBS teams")
+
+
+RANK_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/rankings"
+
+
+def _rankings(season, info, codes, cache_dir):
+    """ESPN's current polls -> {"poll", "date", "ranks": {code: n}, "ap": {code: n}, "seeds": [code, ...]}.
+    The CFP committee ranking when there is one, else the AP poll. Only for
+    the season the polls are about; cached for 3 hours; offline -> None."""
+    path = os.path.join(cache_dir, "cfb", "rankings_live.json")
+    try:
+        if not os.path.exists(path) or time.time() - os.path.getmtime(path) > 3 * 3600:
+            req = urllib.request.Request(RANK_URL, headers={"User-Agent": "box-score-lab"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = r.read()
+            with open(path + ".part", "wb") as fh:
+                fh.write(data)
+            os.replace(path + ".part", path)
+        with open(path) as fh:
+            d = json.load(fh)
+    except Exception as e:
+        print("no CFB rankings -", e)
+        return None
+    by_id = {int(r.team_id): codes.get(r.school) for r in info.itertuples() if not pd.isna(r.team_id)}
+    polls = {r.get("type"): r for r in d.get("rankings", [])}
+    def ranks(r):
+        out = {}
+        for x in (r or {}).get("ranks", []):
+            c = by_id.get(int(x["team"]["id"])) if str(x.get("team", {}).get("id", "")).isdigit() else None
+            if c:
+                out[c] = int(x["current"])
+        return out
+    main = polls.get("cfp") or polls.get("ap")
+    dt = str((main or {}).get("date", ""))
+    if not main or not (dt.startswith(str(season)) or dt.startswith(f"{season + 1}-01")):
+        return None
+    seeds = sorted(ranks(polls.get("tournament")).items(), key=lambda kv: kv[1])
+    return {"poll": "CFP" if main is polls.get("cfp") else "AP", "headline": main.get("shortHeadline") or main.get("headline"),
+            "date": main.get("date"), "ranks": ranks(main), "ap": ranks(polls.get("ap")), "seeds": [c for c, _ in seeds]}
 
 
 def _dates(games):

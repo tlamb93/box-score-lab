@@ -1,18 +1,36 @@
 import { esc, fmt, updatedText, shortName } from '../format.js';
-import { get, badge, H, seasonOpts, seasonName, staleBanner } from '../ui.js';
+import { get, badge, H, seasonOpts, staleBanner } from '../ui.js';
 
 export async function board(ctx, season, week) {
-  const { sport, S, info, app } = ctx;
+  const { sport, S, app } = ctx;
   const idx = await get(`data/${sport}/${season}/index.json`);
   if (idx.days) return dayBoard(ctx, season, idx, week);
   const wk = idx.weeks.find(w => w.week === week) || idx.weeks.find(w => w.week === idx.current_week) || idx.weeks[0];
   document.title = `${S.name} ${wk.label} · Box Score Lab`;
   const finals = wk.games.filter(g => g.status === 'final').length;
-  // College: filter the week by conference.
+  const ranks = idx.rankings?.ranks || {};
+  const rankedPoll = Object.keys(ranks).length ? idx.rankings.poll : null;
+  // College: filter the week to the Top 25 or one conference.
   const confs = [...new Set(Object.values(idx.teams).filter(t => t.fbs && t.conf).map(t => t.conf))].sort();
   let conf = '';
   try { conf = localStorage.getItem('bsl-conf') || ''; } catch (_) { /* private mode */ }
-  if (!confs.includes(conf)) conf = '';
+  if (!confs.includes(conf) && !(conf === 'top25' && rankedPoll)) conf = '';
+  const isTop = g => ranks[g.away] || ranks[g.home];
+
+  // Group the week's games: NFL by kickoff slot, college by Top 25 then the rest.
+  let groups;
+  if (confs.length) {
+    const top = wk.games.filter(isTop), rest = wk.games.filter(g => !isTop(g));
+    groups = top.length && rankedPoll ? [[`${rankedPoll} Top 25`, top], ['Other games', rest]] : [['', wk.games]];
+  } else {
+    const slots = new Map();
+    for (const g of [...wk.games].sort((a, b) => when(a) - when(b))) {
+      const k = slotLabel(g);
+      if (!slots.has(k)) slots.set(k, []);
+      slots.get(k).push(g);
+    }
+    groups = [...slots];
+  }
 
   app.innerHTML = `
   <section class="hero">
@@ -21,35 +39,52 @@ export async function board(ctx, season, week) {
     <div class="controls">
       <label for="season" style="color:#b9c3d3">Season</label>
       <select id="season">${seasonOpts(ctx.S, ctx.info.seasons, season)}</select>
-      ${confs.length ? `<label for="conf" style="color:#b9c3d3">Conference</label><select id="conf"><option value="">All games</option>${confs.map(c => `<option ${c === conf ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
+      ${confs.length ? `<label for="conf" style="color:#b9c3d3">Show</label><select id="conf"><option value="">All games</option>${rankedPoll ? `<option value="top25" ${conf === 'top25' ? 'selected' : ''}>${rankedPoll} Top 25</option>` : ''}${confs.map(c => `<option ${c === conf ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     </div>
     <nav class="weeks" aria-label="Weeks">${idx.weeks.map(w =>
       `<a href="${H.board(sport, season, w.week)}" ${w.week === wk.week ? 'aria-current="page"' : ''}>${esc(w.label.replace('Week ', 'Wk '))}</a>`).join('')}</nav>
   </section>
   ${staleBanner(idx.updated)}
-  ${wk.leaders ? leaders(sport, season, wk, idx.teams) : ''}
-  <div class="games">${wk.games.map(g => card(sport, g, idx.teams)).join('')}</div>`;
+  ${groups.map(([label, gs]) => `<section class="ggrp">${label ? `<h2 class="gh2">${esc(label)}</h2>` : ''}
+    <div class="games">${gs.map(g => card(sport, g, idx.teams, ranks)).join('')}</div></section>`).join('')}
+  ${rankedPoll && confs.length ? `<p class="note">Ranks are the latest ${esc(idx.rankings.headline || rankedPoll + ' rankings')}.</p>` : ''}
+  ${wk.leaders ? leaders(sport, season, wk, idx.teams) : ''}`;
+
   const conf_ = document.getElementById('conf');
   const filter = () => {
     const c = conf_?.value || '';
     try { localStorage.setItem('bsl-conf', c); } catch (_) { /* private mode */ }
-    app.querySelectorAll('.games > *').forEach((el, i) => {
-      const g = wk.games[i];
-      el.hidden = !!c && idx.teams[g.away]?.conf !== c && idx.teams[g.home]?.conf !== c;
+    app.querySelectorAll('.games > [data-g]').forEach(el => {
+      const g = wk.games.find(x => x.id === el.dataset.g);
+      el.hidden = c === 'top25' ? !isTop(g) : !!c && idx.teams[g.away]?.conf !== c && idx.teams[g.home]?.conf !== c;
     });
+    app.querySelectorAll('.ggrp').forEach(s => { s.hidden = !s.querySelector('.games > [data-g]:not([hidden])'); });
   };
   if (conf_) { conf_.onchange = filter; filter(); }
-
+  bindLeaders(app);
   document.getElementById('season').onchange = e => { location.hash = `${sport}-${e.target.value}`; };
   centerChip(app.querySelector('.weeks [aria-current]'));
 }
 
+// Leaders: every list shows its top 5; one button opens all of them.
 function leaders(sport, season, wk, teams, title) {
+  const n = Math.max(...wk.leaders.map(l => l.rows.length));
   return `<section class="wl">
-    <h2>${esc(title || wk.label + ' Leaders')}</h2>
+    <div class="wlh"><h2>${esc(title || wk.label + ' Leaders')}</h2>${n > 5 ? `<button class="toggle wlmore" aria-expanded="false">Show all ${n}</button>` : ''}</div>
     <div class="wlg">${wk.leaders.map(l => `<div class="wlc"><h3>${esc(l.label)}${l.min ? `<small>${esc(l.min)}</small>` : ''}</h3><ol>${l.rows.map(r => `
       <li><a href="${r.pid ? H.player(sport, season, r.pid) : H.game(sport, r.game)}">${badge(r.team, teams, 'sm')}<span class="nm" title="${esc(r.name)}">${esc(shortName(r.name))}</span><b>${esc(fmt(r.v, l.fmt))}</b></a></li>`).join('')}</ol></div>`).join('')}
     </div></section>`;
+}
+function bindLeaders(app) {
+  app.querySelectorAll('.wlmore').forEach(b => {
+    const label = b.textContent;
+    b.addEventListener('click', () => {
+      const wl = b.closest('.wl'), open = !wl.classList.contains('all');
+      wl.classList.toggle('all', open);
+      b.setAttribute('aria-expanded', open);
+      b.textContent = open ? 'Show top 5' : label;
+    });
+  });
 }
 
 // Daily sports (NBA): one date at a time, with that day's top player-games.
@@ -62,6 +97,7 @@ function dayBoard(ctx, season, idx, date) {
   const finals = day.games.filter(g => g.status === 'final').length;
   document.title = `${S.name} ${day.short} · Box Score Lab`;
   const step = (j, txt, lbl) => days[j] ? `<a class="dstep" href="${H.board(sport, season, days[j].date)}" aria-label="${lbl}">${txt}</a>` : `<span class="dstep off">${txt}</span>`;
+  const games = [...day.games].sort((a, b) => when(a) - when(b));
   app.innerHTML = `
   <section class="hero">
     <h1>${esc(S.name)} · ${esc(day.label)}</h1>
@@ -78,8 +114,9 @@ function dayBoard(ctx, season, idx, date) {
     ${step(i + 1, '›', 'Next day')}</div>
   </section>
   ${staleBanner(idx.updated)}
-  ${day.leaders ? leaders(sport, season, day, idx.teams, `${day.short} Leaders`).replace('class="wl"', 'class="wl wide"') : finals ? '' : '<p class="note wl">Leaders appear here once games go final.</p>'}
-  <div class="games">${day.games.map(g => card(sport, g, idx.teams)).join('')}</div>`;
+  <section class="ggrp"><div class="games">${games.map(g => card(sport, g, idx.teams)).join('')}</div></section>
+  ${day.leaders ? leaders(sport, season, day, idx.teams, `${day.short} Leaders`).replace('class="wl"', 'class="wl wide"') : finals ? '' : '<p class="note wl">Leaders appear here once games go final.</p>'}`;
+  bindLeaders(app);
   document.getElementById('season').onchange = e => { location.hash = `${sport}-${e.target.value}`; };
   document.getElementById('dpick').onchange = e => {
     const v = e.target.value;
@@ -90,19 +127,65 @@ function dayBoard(ctx, season, idx, date) {
   centerChip(app.querySelector('.days [aria-current]'));
 }
 
-export function card(sport, g, teams) {
+/* ---------- game times ----------
+   Schedules give Eastern wall-clock times (or a full timestamp). */
+function etWall(date, time) {
+  for (const off of ['-05:00', '-04:00']) {
+    const d = new Date(`${date}T${time}:00${off}`);
+    const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+    if (hm === time) return d;
+  }
+  return new Date(`${date}T${time}:00-05:00`);
+}
+export function when(g) {
+  if (g.iso) return new Date(g.iso.length <= 17 ? g.iso.replace('Z', ':00Z') : g.iso);
+  return g.time ? etWall(g.date, g.time) : new Date(`${g.date}T12:00:00`);
+}
+const dayDiff = d => { const a = new Date(d); a.setHours(0, 0, 0, 0); const b = new Date(); b.setHours(0, 0, 0, 0); return Math.round((a - b) / 864e5); };
+const clock = d => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+// "Final", "Final/OT", "Tonight 8:15 PM", "Tomorrow 1:00 PM", "Sat 1:00 PM", "Sat, Jan 2 · 1:00 PM"
+export function statusText(g) {
+  if (g.status === 'final') return `Final${g.ot ? '/OT' : ''}`;
+  const d = when(g), timed = !!(g.time || (g.iso && g.iso.length > 10));
+  const n = dayDiff(d);
+  const t = timed ? clock(d) : 'TBD';
+  if (n === 0) return `${timed && d.getHours() >= 17 ? 'Tonight' : 'Today'} ${t}`;
+  if (n === 1) return `Tomorrow ${t}`;
+  if (n > 1 && n < 7) return `${d.toLocaleDateString(undefined, { weekday: 'short' })} ${t}`;
+  return `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${t}`;
+}
+function slotLabel(g) {
+  const d = when(g);
+  const day = d.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+  return g.time || g.iso ? `${day} · ${clock(d)}` : day;
+}
+
+// The model's lean against the betting line (nflverse spread: positive = home favoured).
+function lean(g) {
+  const P = g.proj;
+  if (!P || g.spread == null || g.status === 'final') return '';
+  const edge = (P.h - P.a) - g.spread;
+  const hl = -g.spread, al = g.spread;
+  const sg = x => x === 0 ? 'PK' : (x > 0 ? '+' : '−') + Math.abs(x);
+  const lineTxt = g.spread === 0 ? 'Pick’em' : g.spread > 0 ? `${g.home} ${sg(hl)}` : `${g.away} ${sg(al)}`;
+  const pick = Math.abs(edge) < 1.5 ? null : edge > 0 ? `${g.home} ${sg(hl)}` : `${g.away} ${sg(al)}`;
+  const model = P.h >= P.a ? `${g.home} by ${(P.h - P.a).toFixed(1)}` : `${g.away} by ${(P.a - P.h).toFixed(1)}`;
+  return `<div class="ln" title="Line ${esc(lineTxt)}; model ${esc(model)}"><span>Line ${esc(lineTxt)}</span>${pick ? `<span class="lean">Model leans ${esc(pick)}</span>` : '<span class="lean even">Model agrees</span>'}</div>`;
+}
+
+export function card(sport, g, teams, ranks = {}) {
   const fin = g.status === 'final';
   const P = !fin && g.proj;
   const wp = t => P ? (t === g.home ? P.wp_h : 1 - P.wp_h) : null;
-  const row = (t, s, o) => `<div class="row ${fin && s < o ? 'lose' : ''}">${badge(t, teams)}<span class="nm">${esc(teams[t]?.city ?? '')} ${esc(teams[t]?.name ?? t)}</span>${P ? `<span class="wpc ${wp(t) >= 0.5 ? 'fav' : ''}">${Math.round(100 * wp(t))}%</span><span class="sc proj" title="Projected score">${Math.round(t === g.home ? P.h : P.a)}</span>` : `<span class="sc">${s ?? ''}</span>`}</div>`;
-  const when = g.iso ? new Date(g.iso) : new Date(`${g.date}T${g.time || '12:00'}:00-05:00`);
-  const day = when.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const status = fin ? `<b>Final${g.ot ? '/OT' : ''}</b>` : `${day}${g.time ? ' · ' + when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''}`;
+  const nm = t => `<span class="nm">${ranks[t] ? `<span class="trk">${ranks[t]}</span>` : ''}<span class="ct">${esc(teams[t]?.city ?? '')}</span> <span class="tn">${esc(teams[t]?.name ?? t)}</span></span>`;
+  const row = (t, s, o) => `<div class="row ${fin && s < o ? 'lose' : fin && s > o ? 'win' : ''}">${badge(t, teams)}${nm(t)}${P ? `<span class="wpc ${wp(t) >= 0.5 ? 'fav' : ''}">${Math.round(100 * wp(t))}%</span><span class="sc proj" title="Projected score">${Math.round(t === g.home ? P.h : P.a)}</span>` : `<span class="sc">${s ?? ''}</span>`}</div>`;
+  const bar = P ? `<div class="wpb" role="img" aria-label="Win chance: ${esc(g.away)} ${Math.round(100 * wp(g.away))}%, ${esc(g.home)} ${Math.round(100 * wp(g.home))}%"><i style="width:${(100 * wp(g.away)).toFixed(1)}%;background:${esc(teams[g.away]?.color || '#888')}"></i><i style="background:${esc(teams[g.home]?.color || '#444')}"></i></div>` : '';
   const href = g.stats ? H.game(sport, g.id) : g.preview ? H.preview(sport, g.id) : null;
-  const more = g.stats ? 'Box score ›' : g.preview ? 'Preview ›' : fin ? day : '';
-  const body = `${row(g.away, g.away_score, g.home_score)}${row(g.home, g.home_score, g.away_score)}
-    <div class="meta"><span>${status}</span><span>${more}</span></div>`;
-  return href ? `<a class="game" href="${href}">${body}</a>` : `<div class="game">${body}</div>`;
+  const more = g.stats ? 'Box score ›' : g.preview ? 'Preview ›' : '';
+  const body = `${row(g.away, g.away_score, g.home_score)}${row(g.home, g.home_score, g.away_score)}${bar}${lean(g)}
+    <div class="meta"><span class="${fin ? 'fin' : ''}">${esc(statusText(g))}</span><span>${more}</span></div>`;
+  const cls = `game ${sport}${P ? ' sched' : ''}`;
+  return href ? `<a class="${cls}" href="${href}" data-g="${esc(g.id)}">${body}</a>` : `<div class="${cls}" data-g="${esc(g.id)}">${body}</div>`;
 }
 
 // nflverse spread_line: positive means the home team is favoured.

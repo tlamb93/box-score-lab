@@ -1,7 +1,7 @@
 import { esc, updatedText } from '../format.js';
 import { get, H, staleBanner } from '../ui.js';
 import { SPORTS } from '../sports/index.js';
-import { card } from './board.js';
+import { card, when } from './board.js';
 
 // Eastern-time calendar date, the date the schedules use.
 const etDate = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
@@ -20,7 +20,7 @@ export async function today(ctx, manifest) {
   }));
   const blocks = sports.filter(Boolean).map(({ s, season, idx }) => {
     const all = idx.days ? idx.days.flatMap(d => d.games) : idx.weeks.flatMap(w => w.games.map(g => ({ ...g, _wk: w.week })));
-    const on = d => all.filter(g => g.date === d);
+    const on = d => all.filter(g => g.date === d).sort((a, b) => when(a) - when(b));
     const past = [...new Set(all.filter(g => g.date < td && g.status === 'final').map(g => g.date))].sort().at(-1);
     const recent = past && (new Date(td) - new Date(past)) / 864e5 <= 4 ? past : null;
     const tg = on(td);
@@ -29,7 +29,7 @@ export async function today(ctx, manifest) {
     const grid = (d, label) => {
       const gs = on(d);
       return `<div class="tday"><h3 class="sh"><a href="${boardHref(d)}">${esc(label)}</a><span class="dim"> · ${gs.length} game${gs.length === 1 ? '' : 's'}</span></h3>
-        <div class="games">${gs.map(g => card(s.id, g, idx.teams)).join('')}</div></div>`;
+        <div class="games">${gs.map(g => card(s.id, g, idx.teams, idx.rankings?.ranks)).join('')}</div></div>`;
     };
     const parts = [];
     if (recent) parts.push(grid(recent, recent === yd ? 'Last night' : nice(recent)));

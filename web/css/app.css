@@ -499,3 +499,42 @@ body.srch-open{overflow:hidden}
 .tnext{margin:6px 0 10px;font-size:13.5px}
 .tnext a{font-weight:600}
 .srch input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+
+/* ===== polish v2: scoreboard ===== */
+.ggrp{margin:16px 0 4px}
+.gh2{font:700 13px/1.2 var(--sans);text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:18px 0 8px}
+.ggrp .games{margin:8px 0}
+.game .row.win .nm{font-weight:700}
+.game .row.win .sc{font-weight:800}
+.game .nm{display:flex;align-items:baseline;gap:0 4px;flex-wrap:wrap;line-height:1.2}
+.trk{font-size:11px;font-weight:700;color:var(--mute);min-width:1.3em}
+.game .meta .fin{color:var(--ink);font-weight:700}
+.wpb{display:flex;height:5px;border-radius:3px;overflow:hidden;margin:6px 0 2px;background:var(--line)}
+.wpb i{display:block;height:100%}
+.wpb i:last-child{flex:1}
+.ln{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--mute);margin-top:5px}
+.ln .lean{font-weight:700;color:var(--ink);background:color-mix(in srgb,var(--hi) 16%,var(--card));padding:1px 7px;border-radius:999px}
+.ln .lean.even{background:none;font-weight:500;color:var(--mute);padding:1px 0}
+.wlh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:22px 0 8px}
+.wlh h2{margin:0}
+.wl:not(.all) .wlc li:nth-child(n+6){display:none}
+.wl.wide .wlh{margin-top:22px}
+@media(max-width:600px){
+  .games{grid-template-columns:1fr 1fr;gap:8px}
+  .game{padding:9px 10px;border-radius:12px}
+  .game .row{gap:6px;padding:3px 0}
+  .game .badge{width:24px;height:24px;font-size:8px}
+  .game .badge.l4{font-size:6.5px}
+  .game .nm{font-size:13px}
+  .game:not(.cfb) .ct{display:none}
+  .game.cfb .tn{display:none}
+  .game .sc{font-size:17px}
+  .game .wpc{margin-inline-end:4px;font-size:10.5px}
+  .game .meta{font-size:10.5px;margin-top:5px;padding-top:5px}
+  .ln{font-size:10.5px}
+  .ln .lean{padding:1px 5px}
+}
+@media(max-width:600px){
+  .game .nm{flex-wrap:nowrap;overflow:hidden}
+  .game .nm .tn,.game.cfb .nm .ct{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}

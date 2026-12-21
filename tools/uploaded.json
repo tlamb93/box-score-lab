@@ -1,5 +1,5 @@
 {
-"css/app.css": "e7b804995a02e903b783a6fb7ef09cfc3fe0560089f8e7fc7aad492c17f28470",
+"css/app.css": "877a6dcd75071d831656a6b313b73e210f1537ed711c8b59bc527acb3c71f5e6",
 "data/cfb/2025/fourth_model.json": "d4c510bcd4a6aeab4fdabbfe290a238db6670646780f4aad66200025793e334e",
 "data/cfb/2025/games/week_01.json": "60e04f9c5fb4b9a939386f4424a0dc64a3c05151b4111928e43cd094432f9e70",
 "data/cfb/2025/games/week_02.json": "0ef57c7e5746e649789edb99a0b011a5882d3bc0961574cb2cda6a827ca145c5",
@@ -51,7 +51,7 @@
 "data/cfb/2026/games/week_14.json": "c39c29d9d6ef84102b2023e48301ea019786e65e502524eefd2a710179b4d655",
 "data/cfb/2026/games/week_15.json": "af7732cd174c397c90c1d1173d0fe6722368f292ddd1094d4b4263374efa276f",
 "data/cfb/2026/games/week_16.json": "b1f1bf07e0b15981076adf762a321eb7b67062393b417fb11fe3f9e9f4b0a0aa",
-"data/cfb/2026/index.json": "7dd4115054408d76f7820908cf10513c0e31fabe8e9cde78b307849378718d67",
+"data/cfb/2026/index.json": "7dcffd1f211132faf39ee85beb62a86f8c006ab4230949265d13d6c2a8d81582",
 "data/cfb/2026/players.json": "c9ab2e16aeb2ab63488897e407b3fd1c6d42077f291747fce349f6251b0bf2ec",
 "data/cfb/2026/players/acc.json": "6367d7ce1a1996b5ebbbec4009c757a3896e9ecb1dd188fbb8da04e68806cfc0",
 "data/cfb/2026/players/american-athletic.json": "24ac4740244b9cdc7fe126a89e1dda6a378d5cf18e80b5f7454d5e5d036522d3",
@@ -302,7 +302,7 @@
 "js/sports/nfl.js": "555280ea6205ccc2cad4c2cde3d740083666047ad0461afee33b91c3e3bea1bc",
 "js/ui.js": "f8814fee339f26a37f11dd5160d1176dd5b95c29bc54853bb087b3fb7e1a531a",
 "js/views/about.js": "3ba476b1b63cc2c3b2a82235055ee62b8b558ae1ecbc296578b694760f4d7eb1",
-"js/views/board.js": "ee4f04835be8a920f4273d667daf19e43b856ad6097b13c921e00d47a6ba2905",
+"js/views/board.js": "a75340ee8fda9dda1a6d2c0d2e7f11928310fa96ffd40a551b90e7c69644791d",
 "js/views/compare.js": "403964edb084e8181476a11f4ebf74c0195d6a351221a0c0470f0d3383e0e11f",
 "js/views/fourth.js": "fcfeec2c23ded2b95c1603d7d527e92d7bc6dccca7938e1e025103d10141b30c",
 "js/views/game.js": "75ab6434163db9e84d88f296e07a6d7e5a1b0d1588099267c2573ed9c15a1ffe",
@@ -310,5 +310,5 @@
 "js/views/player.js": "229282a8d34d676584190fe5d380d212b1103f7b4fd09fb58a0125eb68e93256",
 "js/views/preview.js": "4dfe018517632e08ee34c36274e0c79f5a1b6c7261550bb29a33cfc7efaa16f1",
 "js/views/team.js": "679a5ca76d684c34d75a87ce347dcd18d092af32d39b350d7fbe61bb8adc4d01",
-"js/views/today.js": "75985ed3ab441b78648574b6ff780016cfa99613c517ea835e9ad0a8607eab8b"
+"js/views/today.js": "dae467d3fad256829f6affe36b51da97391e60f478067ff39012b6a667c89880"
 }
