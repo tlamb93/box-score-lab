@@ -20,7 +20,8 @@ export function get(path) {
 
 export function badge(team, teams, size = '') {
   const t = teams?.[team] || { color: '#555', alt: '#999' };
-  return `<span class="badge ${size}" style="background:${esc(t.color)};--alt:${esc(t.alt)}" aria-hidden="true">${esc(team)}</span>`;
+  const n = String(team ?? '').length;
+  return `<span class="badge ${size}${n >= 4 ? ' l4' : ''}" style="background:${esc(t.color)};--alt:${esc(t.alt)}" aria-hidden="true">${esc(team)}</span>`;
 }
 // A team's player logs; college puts many teams in one file (players.json shards).
 export async function teamLogs(sport, season, t, pl) {
@@ -82,7 +83,7 @@ export function bindToolbar(rerender) {
   });
   document.getElementById('nm')?.addEventListener('click', () => {
     state.neutral = !state.neutral; save();
-    const y = scrollY; rerender().then(() => scrollTo(0, y));
+    const y = scrollY; rerender().then(() => { tidy(document.getElementById('app')); scrollTo(0, y); });
   });
 }
 
@@ -218,6 +219,9 @@ addEventListener('hashchange', closePop);
 /* ---------- sticky header height (for sticky section bars) ---------- */
 const hdr = document.querySelector('header.top');
 if (hdr) new ResizeObserver(() => document.documentElement.style.setProperty('--hh', hdr.offsetHeight + 'px')).observe(hdr);
+// --vw: the viewport width without the scrollbar, so full-bleed bands line up with the page column.
+const setVw = () => document.documentElement.style.setProperty('--vw', document.documentElement.clientWidth + 'px');
+setVw(); addEventListener('resize', setVw);
 
 /* ---------- loading skeleton ---------- */
 export function skeleton(kind = 'page') {
@@ -364,4 +368,75 @@ export function fpMatchupDraw(a, h, T, fps, groups, prefix) {
                { name: `${T[o]?.name || o} offense`, color: col(o), values: O.values[0] }],
     }));
   });
+}
+
+/* ---------- freshness ----------
+   The daily rebuild runs at about 8:25 AM Eastern. If it is past 9:45 AM
+   Eastern and the data is older than this morning's run, say so. */
+const ET = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d).replace(',', '');
+export function staleBanner(iso) {
+  if (!iso) return '';
+  const upd = new Date(iso.length <= 17 ? iso.replace('Z', ':00Z') : iso);
+  const now = new Date();
+  const [nd, nt] = ET(now).split(' ');
+  let due = `${nd} 08:00`;
+  if (nt < '09:45') { const y = new Date(now - 864e5); due = `${ET(y).split(' ')[0]} 08:00`; }
+  if (ET(upd) >= due) return '';
+  return `<p class="stale" role="status"><b>Heads up:</b> this morning’s update hasn’t run yet, so last night’s late games may be missing. Showing data from ${esc(upd.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.</p>`;
+}
+
+/* ---------- sticky table headers ----------
+   A table inside a horizontal scroller can't use position:sticky for its
+   header (the scroller traps it), so each long table gets a sticky copy of
+   its header row laid exactly over the real one. It follows the table's
+   sideways scroll and passes clicks (sorting) through to the real header. */
+export function stickyHeads(root) {
+  root.querySelectorAll('.card > .scroll').forEach(sc => {
+    const table = sc.querySelector(':scope > table.pt');
+    if (!table || !table.tHead || sc.previousElementSibling?.classList.contains('sth') || table.tBodies[0]?.rows.length < 8) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'sth';
+    wrap.setAttribute('aria-hidden', 'true');
+    const ct = document.createElement('table');
+    ct.className = table.className + ' sthc';
+    wrap.append(ct);
+    sc.before(wrap);
+    const sync = () => {
+      ct.innerHTML = '';
+      const head = table.tHead.cloneNode(true);
+      ct.append(head);
+      const src = table.tHead.rows[0].cells, dst = head.rows[0].cells;
+      ct.style.width = table.offsetWidth + 'px';
+      [...src].forEach((th, i) => { const w = th.getBoundingClientRect().width + 'px'; Object.assign(dst[i].style, { width: w, minWidth: w, maxWidth: w }); });
+      wrap.style.height = table.tHead.offsetHeight + 'px';
+      wrap.style.marginBottom = -table.tHead.offsetHeight + 'px';
+      wrap.scrollLeft = sc.scrollLeft;
+    };
+    sync();
+    new ResizeObserver(sync).observe(table);
+    new MutationObserver(sync).observe(table.tHead, { subtree: true, attributes: true, attributeFilter: ['aria-sort'] });
+    sc.addEventListener('scroll', () => { wrap.scrollLeft = sc.scrollLeft; }, { passive: true });
+    wrap.addEventListener('click', e => {
+      const th = e.target.closest('th');
+      if (!th) return;
+      e.stopPropagation();
+      table.tHead.rows[0].cells[th.cellIndex]?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+  });
+}
+
+/* ---------- tidy: run after every page renders ----------
+   Long explanatory notes fold behind "How to read this". */
+export function tidy(root) {
+  root.querySelectorAll('.card > p.note, #body > p.note').forEach(n => {
+    if (n.closest('details') || n.textContent.length < 170 || n.classList.contains('warn')) return;
+    const d = document.createElement('details');
+    d.className = 'howto';
+    d.innerHTML = '<summary><span aria-hidden="true">ⓘ</span> How to read this</summary>';
+    n.replaceWith(d);
+    d.append(n);
+  });
+  stickyHeads(root);
+  const st = document.querySelector('.jump.sticky');
+  document.documentElement.style.setProperty('--jh', st ? st.offsetHeight + 'px' : '0px');
 }

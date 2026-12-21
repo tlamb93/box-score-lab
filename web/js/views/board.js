@@ -1,5 +1,5 @@
-import { esc, fmt } from '../format.js';
-import { get, badge, H, seasonOpts, seasonName } from '../ui.js';
+import { esc, fmt, updatedText, shortName } from '../format.js';
+import { get, badge, H, seasonOpts, seasonName, staleBanner } from '../ui.js';
 
 export async function board(ctx, season, week) {
   const { sport, S, info, app } = ctx;
@@ -17,7 +17,7 @@ export async function board(ctx, season, week) {
   app.innerHTML = `
   <section class="hero">
     <h1>${esc(S.name)} ${esc(wk.label)}</h1>
-    <p>${wk.dates ? esc(wk.dates) + ' · ' : ''}${finals ? `${finals} of ${wk.games.length} games final` : `${wk.games.length} games scheduled`} · data updated ${esc(idx.updated.replace('T', ' '))} UTC</p>
+    <p>${wk.dates ? esc(wk.dates) + ' · ' : ''}${finals ? `${finals} of ${wk.games.length} games final` : `${wk.games.length} games scheduled`} · ${esc(updatedText(idx.updated))}</p>
     <div class="controls">
       <label for="season" style="color:#b9c3d3">Season</label>
       <select id="season">${seasonOpts(ctx.S, ctx.info.seasons, season)}</select>
@@ -26,6 +26,7 @@ export async function board(ctx, season, week) {
     <nav class="weeks" aria-label="Weeks">${idx.weeks.map(w =>
       `<a href="${H.board(sport, season, w.week)}" ${w.week === wk.week ? 'aria-current="page"' : ''}>${esc(w.label.replace('Week ', 'Wk '))}</a>`).join('')}</nav>
   </section>
+  ${staleBanner(idx.updated)}
   ${wk.leaders ? leaders(sport, season, wk, idx.teams) : ''}
   <div class="games">${wk.games.map(g => card(sport, g, idx.teams)).join('')}</div>`;
   const conf_ = document.getElementById('conf');
@@ -40,14 +41,14 @@ export async function board(ctx, season, week) {
   if (conf_) { conf_.onchange = filter; filter(); }
 
   document.getElementById('season').onchange = e => { location.hash = `${sport}-${e.target.value}`; };
-  app.querySelector('.weeks [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  centerChip(app.querySelector('.weeks [aria-current]'));
 }
 
 function leaders(sport, season, wk, teams, title) {
   return `<section class="wl">
-    <h2>${esc(title || wk.label + ' leaders')}</h2>
+    <h2>${esc(title || wk.label + ' Leaders')}</h2>
     <div class="wlg">${wk.leaders.map(l => `<div class="wlc"><h3>${esc(l.label)}${l.min ? `<small>${esc(l.min)}</small>` : ''}</h3><ol>${l.rows.map(r => `
-      <li><a href="${r.pid ? H.player(sport, season, r.pid) : H.game(sport, r.game)}">${badge(r.team, teams, 'sm')}<span class="nm">${esc(r.name)}</span><b>${esc(fmt(r.v, l.fmt))}</b></a></li>`).join('')}</ol></div>`).join('')}
+      <li><a href="${r.pid ? H.player(sport, season, r.pid) : H.game(sport, r.game)}">${badge(r.team, teams, 'sm')}<span class="nm" title="${esc(r.name)}">${esc(shortName(r.name))}</span><b>${esc(fmt(r.v, l.fmt))}</b></a></li>`).join('')}</ol></div>`).join('')}
     </div></section>`;
 }
 
@@ -64,7 +65,7 @@ function dayBoard(ctx, season, idx, date) {
   app.innerHTML = `
   <section class="hero">
     <h1>${esc(S.name)} · ${esc(day.label)}</h1>
-    <p>${finals ? `${finals} of ${day.games.length} games final` : `${day.games.length} game${day.games.length === 1 ? '' : 's'} scheduled`} · data updated ${esc(idx.updated.replace('T', ' '))} UTC</p>
+    <p>${finals ? `${finals} of ${day.games.length} games final` : `${day.games.length} game${day.games.length === 1 ? '' : 's'} scheduled`} · ${esc(updatedText(idx.updated))}</p>
     <div class="controls">
       <label for="season" style="color:#b9c3d3">Season</label>
       <select id="season">${seasonOpts(S, ctx.info.seasons, season)}</select>
@@ -76,7 +77,8 @@ function dayBoard(ctx, season, idx, date) {
       `<a href="${H.board(sport, season, d.date)}" ${d === day ? 'aria-current="page"' : ''}${d.date === idx.current_day ? ' class="today"' : ''}><small>${esc(d.dow)}</small>${esc(d.short)}</a>`).join('')}</nav>
     ${step(i + 1, '›', 'Next day')}</div>
   </section>
-  ${day.leaders ? leaders(sport, season, day, idx.teams, `${day.short} leaders`).replace('class="wl"', 'class="wl wide"') : finals ? '' : '<p class="note wl">Leaders appear here once games go final.</p>'}
+  ${staleBanner(idx.updated)}
+  ${day.leaders ? leaders(sport, season, day, idx.teams, `${day.short} Leaders`).replace('class="wl"', 'class="wl wide"') : finals ? '' : '<p class="note wl">Leaders appear here once games go final.</p>'}
   <div class="games">${day.games.map(g => card(sport, g, idx.teams)).join('')}</div>`;
   document.getElementById('season').onchange = e => { location.hash = `${sport}-${e.target.value}`; };
   document.getElementById('dpick').onchange = e => {
@@ -85,7 +87,7 @@ function dayBoard(ctx, season, idx, date) {
     const d = days.find(x => x.date >= v) || days.at(-1);
     location.hash = H.board(sport, season, d.date).slice(1);
   };
-  app.querySelector('.days [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  centerChip(app.querySelector('.days [aria-current]'));
 }
 
 function card(sport, g, teams) {
@@ -109,4 +111,11 @@ export function line(g) {
   const fav = g.spread > 0 ? g.home : g.away;
   const sp = Math.abs(g.spread);
   return `${sp === 0 ? 'Pick’em' : `${fav} −${sp}`}${g.total != null ? ` · O/U ${g.total}` : ''}`;
+}
+
+// Scroll a chip row so the current chip sits in the middle (without moving the page).
+function centerChip(a) {
+  const nav = a?.parentElement;
+  if (!nav) return;
+  nav.scrollLeft = a.offsetLeft - nav.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
 }

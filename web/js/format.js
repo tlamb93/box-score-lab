@@ -37,3 +37,29 @@ export function chip(cell, f, meta) {
   const t = Math.min(1, Math.abs(p - 50) / 50).toFixed(2);
   return `<span class="pc ${p < 50 ? 'lo' : 'hi'}" style="--t:${t}"${data}><i></i><span class="v">${text}</span><span class="pv">${p}</span></span>`;
 }
+
+// "Updated 11:37 AM", "Updated yesterday 4:05 PM", "Updated Dec 18, 4:05 PM" in the viewer's time zone.
+export function updatedText(iso) {
+  if (!iso) return '';
+  const d = new Date(iso.length <= 17 ? iso.replace('Z', ':00Z') : iso);
+  if (Number.isNaN(+d)) return '';
+  const now = new Date();
+  const t = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const day = x => x.toDateString();
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (day(d) === day(now)) {
+    const min = Math.round((now - d) / 60000);
+    return `Updated ${t}${min < 60 ? ` (${Math.max(1, min)} min ago)` : min < 360 ? ` (${Math.round(min / 60)} hr ago)` : ''}`;
+  }
+  if (day(d) === day(y)) return `Updated yesterday ${t}`;
+  return `Updated ${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${t}`;
+}
+
+// "Jayson Tatum" -> "J. Tatum" for tight leader lists; keeps suffixes ("Jr.", "III").
+export function shortName(n) {
+  const s = String(n ?? '').trim();
+  if (s.length <= 15) return s;
+  const parts = s.split(/\s+/);
+  if (parts.length < 2) return s;
+  return `${parts[0][0]}. ${parts.slice(1).join(' ')}`;
+}

@@ -1,6 +1,6 @@
 import { SPORTS, COMING, GLOSSARY } from './sports/index.js';
 import { esc } from './format.js';
-import { get, H, dropCharts, skeleton, setGlossary, enableSorting } from './ui.js';
+import { get, H, dropCharts, skeleton, setGlossary, enableSorting, tidy } from './ui.js';
 import { board } from './views/board.js';
 import { game } from './views/game.js';
 import { teams, team } from './views/team.js';
@@ -60,16 +60,17 @@ async function route() {
     window.scrollTo(0, 0);
     app.innerHTML = skeleton(r.view === 'board' ? 'board' : 'page');
     switch (r.view) {
-      case 'game': return await game(ctx, r.id);
-      case 'preview': return await preview(ctx, r.id);
-      case 'teams': return await teams(ctx, season);
-      case 'team': return await team(ctx, season, r.team);
-      case 'leaders': return await leaders(ctx, season);
-      case 'player': return await player(ctx, season, r.pid);
-      case 'compare': return await compare(ctx, season, r.a, r.b);
-      case 'about': return await about(ctx);
-      default: return await board(ctx, season, r.week);
+      case 'game': await game(ctx, r.id); break;
+      case 'preview': await preview(ctx, r.id); break;
+      case 'teams': await teams(ctx, season); break;
+      case 'team': await team(ctx, season, r.team); break;
+      case 'leaders': await leaders(ctx, season); break;
+      case 'player': await player(ctx, season, r.pid); break;
+      case 'compare': await compare(ctx, season, r.a, r.b); break;
+      case 'about': await about(ctx); break;
+      default: await board(ctx, season, r.week);
     }
+    tidy(app);
   } catch (e) {
     console.error(e);
     app.innerHTML = `<p class="err">Couldn’t load this page (${esc(e.message)}).</p>`;
