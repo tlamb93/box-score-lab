@@ -186,6 +186,7 @@ def build(season, out_dir, cache_dir, refresh=False):
     for k, l, f, d, q in st.BOX:
         box_cols.append({"label": l, "fmt": f})
 
+    fp_day = {}  # season fingerprints through each day, for the game pages' "season" view
     for gid in sorted(played, key=lambda g: (week_of[g], g)):
         s = sched_by.loc[gid]
         away, home = s["away_abbreviation"], s["home_abbreviation"]
@@ -217,6 +218,9 @@ def build(season, out_dir, cache_dir, refresh=False):
             "luck": _luck(tg, idx, teams, luck_sd, lg, ft_season),
             "notable": notable.get(gid, []),
         }
+        if dy not in fp_day:
+            fp_day[dy] = st.season(tg[tg["day"] <= dy])
+        game["variants"]["all"]["fp_season"] = {t: scout.season_fingerprint(fp_day[dy], t) if t in fp_day[dy].index else None for t in teams}
         by_week.setdefault(wk, {})[gid_of[gid]] = game
     for w, gs in by_week.items():
         write_json(os.path.join(base, "games", f"week_{int(w):02d}.json"), gs)

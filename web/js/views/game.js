@@ -96,6 +96,7 @@ export async function game(ctx, id) {
 
   // fingerprint
   const FP = V.fp;
+  const FS = V.fp_season && V.fp_season[a] && V.fp_season[h] ? V.fp_season : null;
   const proeLine = FP ? FP.proe.map((v, k) => v == null ? '' : `${esc(nm(g.teams[k]))} ${fmt(v, 'signedpct1')}`).filter(Boolean).join(', ') : '';
 
   const fourth = g.fourth.length ? `<section class="card" id="fourth">
@@ -135,17 +136,16 @@ export async function game(ctx, id) {
   ${luck}
   ${FP ? `<section class="card" id="fingerprint">
     <h2>Percentile Fingerprint</h2>
-    <div class="seg fpseg" role="tablist" aria-label="Fingerprint view"><button role="tab" aria-selected="true" aria-controls="fp-mu" id="t-fpmu">Offense vs defense</button><button role="tab" aria-selected="false" aria-controls="fp-gm" id="t-fpgm">This game</button></div>
-    <div id="fp-mu" role="tabpanel" aria-labelledby="t-fpmu">
-      ${fpMatchupHTML(a, h, T, 'fpm')}
-      <p class="note">Season profiles: each offense laid over the defense it faced (dashed). Every spoke pairs an offensive stat with the defense's answer to it, and further out is better for both, so where the solid shape reaches past the dashed one the offense has the edge, and where the dashed one reaches further the defense does. Ranks are among all teams for the whole season to date.</p>
+    ${FS ? `<div class="seg fpseg" role="tablist" aria-label="Fingerprint view"><button role="tab" aria-selected="true" aria-controls="fp-gm" id="t-fpgm">This game</button><button role="tab" aria-selected="false" aria-controls="fp-ss" id="t-fpss">Season</button></div>` : ''}
+    <div id="fp-gm" role="tabpanel" aria-labelledby="t-fpgm">
+      ${fpMatchupHTML(a, h, T, 'fpg')}
+      ${proeLine ? `<p class="note">Pass rate over expected: ${proeLine}.</p>` : ''}
+      <p class="note">How each offense played in this game, laid over the defense across from it (dashed). Every spoke is a percentile against all ${esc(pool)}, and further out is better for that unit (on defense, further out means allowing less). An offense and the defense it faced share the same plays, so the two shapes ${S.id === 'nba' ? 'roughly ' : ''}mirror each other around the dashed middle ring: whichever reaches further won that spoke.</p>
     </div>
-    <div id="fp-gm" role="tabpanel" aria-labelledby="t-fpgm" hidden>
-    <p class="note" style="margin-top:0"><span class="key" style="background:${esc(ac)}"></span>${esc(nm(a))} <span class="key" style="background:${esc(hc)};margin-inline-start:12px"></span>${esc(nm(h))}</p>
-    <div class="fp2"><div><h3 class="sh">Offense</h3><div class="chart" id="fpo"></div>${proeLine ? `<p class="note">Pass rate over expected: ${proeLine}.</p>` : ''}</div>
-    <div><h3 class="sh">Defense</h3><div class="chart" id="fpd"></div></div></div>
-    <p class="note">How each unit played in this game. Each spoke is a percentile against every ${esc(pool)}; further out is better for that unit (on defense, further out means allowing less). The dashed ring is the median.</p>
-    </div>
+    ${FS ? `<div id="fp-ss" role="tabpanel" aria-labelledby="t-fpss" hidden>
+      ${fpMatchupHTML(a, h, T, 'fps')}
+      <p class="note">Each team's season through ${esc(g.week_label)}, this game included: each offense laid over the other team's defense (dashed). Where the solid shape reaches past the dashed one the offense has the edge; where the dashed one reaches further the defense does. Ranks are among all teams${neutral ? ', neutral situations' : ''}.</p>
+    </div>` : ''}
     ${fpLegend(S)}
   </section>` : ''}
   ${g.top?.wp?.length ? `<section class="card" id="top">
@@ -165,17 +165,11 @@ export async function game(ctx, id) {
   ${fourth}`;
 
   if (g.wp?.length) liveChart(document.getElementById('wpc'), (el, w) => drawWP(el, w, { pts: g.wp, home: h, away: a, teams: T, marks: g.top.wp.slice(0, 3), periods: g.periods || S.periods }));
-  if (FP) for (const [id, side] of [['fpo', 'offense'], ['fpd', 'defense']]) {
-    liveChart(document.getElementById(id), (el, w) => drawRadar(el, w, {
-      axes: FP[side].axes, groups: S.fpGroups,
-      series: [0, 1].map(k => ({ name: nm(g.teams[k]), color: k ? hc : ac, values: FP[side].values[k] })),
-    }));
+  if (FP) {
+    const one = k => ({ offense: { axes: FP.offense.axes, values: [FP.offense.values[k]] }, defense: { axes: FP.defense.axes, values: [FP.defense.values[k]] } });
+    fpMatchupDraw(a, h, T, { [a]: one(0), [h]: one(1) }, S.fpGroups, 'fpg');
+    if (FS) fpMatchupDraw(a, h, T, FS, S.fpGroups, 'fps');
   }
-  if (FP) get(`data/${sport}/${season}/teams.json`).then(td => {
-    const fps = Object.fromEntries([a, h].map(t => [t, td.teams[t]?.fp?.[neutral && td.teams[t]?.fp?.neutral ? 'neutral' : 'all']]));
-    if (fps[a] && fps[h]) fpMatchupDraw(a, h, T, fps, S.fpGroups, 'fpm');
-    else { document.getElementById('t-fpgm')?.click(); document.querySelector('.fpseg')?.remove(); }
-  }).catch(() => {});
   if (g.fourth.length) {
     const model = await get(`data/${sport}/${season}/fourth_model.json`).catch(() => null);
     const open = i => {

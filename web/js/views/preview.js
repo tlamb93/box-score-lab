@@ -61,8 +61,8 @@ export async function preview(ctx, id) {
   ${prediction}
   ${fps[a] && fps[h] ? `<section class="card" id="fingerprint"><h2>Fingerprint Matchups</h2>
     ${fpMatchupHTML(a, h, T, 'pfm')}
-    ${fpLegend(S)}
-    <p class="note">Each offense's season profile laid over the defense it faces (dashed). Every spoke pairs an offensive stat with the defense's answer to it, and further out is better for both, so where the solid shape reaches past the dashed one the offense has the edge, and where the dashed one reaches further the defense does. Ranks are among all teams this season${state.neutral ? ', neutral situations' : ''}.</p></section>` : ''}
+    <div><p class="note">Each team's season through ${esc(data.through)}: each offense laid over the defense it faces (dashed). Every spoke pairs an offensive stat with the defense's answer to it, and further out is better for both, so where the solid shape reaches past the dashed one the offense has the edge, and where the dashed one reaches further the defense does. Ranks are among all teams${state.neutral ? ', neutral situations' : ''}.</p></div>
+    ${fpLegend(S)}</section>` : ''}
   ${scouting}
   <div id="body">
     ${matchup(a, h)}${matchup(h, a)}

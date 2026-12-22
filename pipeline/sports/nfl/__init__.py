@@ -636,6 +636,16 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
     # Games are stored one file per week to keep the file count small.
     bundled = True
     by_week = {}
+    # season fingerprints through each week, for the game pages' "season" view
+    fp_src = {"all": pbp, "neutral": _neutral(pbp)}
+    fp_week = {}
+
+    def fp_through(k, wk, team):
+        if (k, wk) not in fp_week:
+            src = fp_src[k]
+            fp_week[(k, wk)] = pf.season_profiles(src[src["week"] <= wk], X["teams"])
+        S_ = fp_week[(k, wk)]
+        return pf.season_fingerprint(S_, team) if team in S_["off_score"].index else None
     for gid in sorted(pbp["game_id"].unique()):
         s = sched_by_id.loc[gid] if gid in sched_by_id.index else None
         gp = pbp[pbp["game_id"] == gid]
@@ -661,6 +671,8 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
             "luck": _luck(variants["all"], gid, teams, score, lmodel, nonoff),
             "notable": notable.get(gid, []),
         }
+        for k, gv in game["variants"].items():
+            gv["fp_season"] = {t: fp_through(k, wk, t) for t in teams}
         if bundled:
             by_week.setdefault(wk, {})[gid] = game
         else:
