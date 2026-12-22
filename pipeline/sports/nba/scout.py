@@ -8,15 +8,21 @@ import pandas as pd
 
 from .story import cap, ordinal, pc
 
-# (key, direction) for each fingerprint spoke, clockwise from the top.
-FP_OFF = [("efg", "eFG%", 1), ("fg2_pct", "2P%", 1), ("tov_pct", "Ball security", -1), ("ast_rate", "Ball movement", 1),
-          ("stl_against_100", "Live-ball care", -1), ("ftr", "Free throws", 1), ("paint_100", "Paint", 1),
-          ("fb_100", "Transition", 1), ("orb_pct", "Off. rebounds", 1), ("fg3_rate", "3PT volume", 1),
-          ("ft_pct", "FT%", 1), ("fg3_pct", "3P%", 1)]
-FP_DEF = [("o_efg", "eFG% allowed", -1), ("o_fg2_pct", "2P% allowed", -1), ("o_tov_pct", "Turnovers forced", 1),
-          ("o_ast_rate", "Assists allowed", -1), ("stl_100", "Steals", 1), ("o_ftr", "Discipline", -1),
-          ("o_paint_100", "Paint D", -1), ("o_fb_100", "Transition D", -1), ("drb_pct", "Def. rebounds", 1),
-          ("o_fg3_rate", "3PT denial", -1), ("blk_100", "Blocks", 1), ("o_fg3_pct", "3P% allowed", -1)]
+# (key, label, direction) for each fingerprint spoke, clockwise from the top.
+# Four groups of three, and spoke i of the defense is the answer to spoke i of
+# the offense, so one team's offense can be laid over the other's defense.
+#   top (11, 0, 1): shooting   right (2-4): ball control
+#   bottom (5-7): attacking the basket   left (8-10): extra chances
+FP_OFF = [("efg", "eFG%", 1), ("fg2_pct", "2P%", 1),
+          ("ast_rate", "Ball movement", 1), ("tov_pct", "Ball security", -1), ("stl_against_100", "Live-ball care", -1),
+          ("ftr", "Free throws", 1), ("paint_100", "Paint", 1), ("o_blk_100", "Avoid blocks", -1),
+          ("pts_off_to_100", "Points off TOs", 1), ("orb_pct", "Off. rebounds", 1), ("fb_100", "Transition", 1),
+          ("fg3_pct", "3P%", 1)]
+FP_DEF = [("o_efg", "eFG% allowed", -1), ("o_fg2_pct", "2P% allowed", -1),
+          ("o_ast_rate", "Assists allowed", -1), ("o_tov_pct", "Turnovers forced", 1), ("stl_100", "Steals", 1),
+          ("o_ftr", "Discipline", -1), ("o_paint_100", "Paint D", -1), ("blk_100", "Blocks", 1),
+          ("o_pts_off_to_100", "TO points allowed", -1), ("drb_pct", "Def. rebounds", 1), ("o_fb_100", "Transition D", -1),
+          ("o_fg3_pct", "3P% allowed", -1)]
 
 
 def _pct_rank(s, d):

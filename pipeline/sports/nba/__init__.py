@@ -64,7 +64,8 @@ def _num(x):
 # key -> direction (higher = better for the unit it describes)
 EXTRA_KEYS = {"paint": 1, "fb": 1, "ast_rate": 1, "o_paint": -1, "o_tov_pct": 1, "o_ftr": -1, "o_fb": -1, "drb_pct": 1,
               "fg2_pct": 1, "stl_against_100": -1, "paint_100": 1, "fb_100": 1, "fg3_rate": 1, "o_efg": -1, "o_fg2_pct": -1,
-              "o_ast_rate": -1, "stl_100": 1, "o_paint_100": -1, "o_fb_100": -1, "o_fg3_rate": -1, "blk_100": 1, "o_fg3_pct": -1}
+              "o_ast_rate": -1, "stl_100": 1, "o_paint_100": -1, "o_fb_100": -1, "o_fg3_rate": -1, "blk_100": 1, "o_fg3_pct": -1,
+              "o_blk_100": -1, "pts_off_to_100": 1, "o_pts_off_to_100": -1}
 
 
 def build(season, out_dir, cache_dir, refresh=False):

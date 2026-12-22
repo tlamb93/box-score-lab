@@ -30,12 +30,12 @@ export default {
   },
   keyNote: 'The five players with the most total minutes for this team, with per-game averages.',
   fpGroups: [
-    { name: 'Shooting', where: '(top)', color: '#d97706', spokes: [10, 11, 0, 1] },
+    { name: 'Shooting', where: '(top)', color: '#d97706', spokes: [11, 0, 1] },
     { name: 'Ball control', where: '(right)', color: '#2563eb', spokes: [2, 3, 4] },
-    { name: 'Attacking', where: '(bottom)', color: '#9333ea', spokes: [5, 6, 7] },
-    { name: 'Possessions', where: '(left)', color: '#059669', spokes: [8, 9] },
+    { name: 'Attacking the basket', where: '(bottom)', color: '#9333ea', spokes: [5, 6, 7] },
+    { name: 'Extra chances', where: '(left)', color: '#059669', spokes: [8, 9, 10] },
   ],
-  fpGuide: 'Reading the shape: a top-heavy shape is a team that wins with shot-making (or, on defense, shot contesting). A bulge to the right means taking care of the ball, or on defense forcing turnovers; to the bottom, getting to the rim, the line and the open floor; to the left, extra possessions from the offensive glass and three-point volume, or on defense rebounding and running teams off the line.',
+  fpGuide: 'Reading the shape: each side of the wheel is one part of the game, and further out is always better. Top: making shots (3P%, eFG%, 2P%), or on defense contesting them. Right: ball control (assists, few turnovers, few steals given up), or on defense forcing turnovers and breaking up ball movement. Bottom: attacking the basket (paint points, free throws, finishing without being blocked), or on defense protecting the rim without fouling. Left: extra chances (offensive rebounds, transition, points off turnovers), or on defense finishing possessions with rebounds and getting back. Each defense spoke is the answer to the offense spoke in the same spot, so one team\'s offense can be laid over the other\'s defense.',
 };
 
 export const GLOSSARY = {
