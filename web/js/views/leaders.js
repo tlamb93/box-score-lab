@@ -12,7 +12,7 @@ export async function leaders(ctx, season) {
       <li><span class="rk">${i + 1}</span><a class="who" href="${H.player(sport, season, r.pid)}">${badge(r.team, T, 'sm')}${esc(r.name)}</a><b>${esc(fmt(r.v, l.fmt))}</b></li>`).join('')}</ol></div>`).join('')}
   </div></section>`;
   app.innerHTML = `
-  <section class="hero"><h1>${esc(seasonName(ctx.S, season))} Leaders</h1><p>Season to date through ${esc(data.through)}. ${ctx.S.id === 'nba' ? 'Players need 35% of the most games played and 15 minutes per game.' : 'Players need at least 35% of the league leader’s volume to qualify.'}</p>
+  <section class="hero"><h1>${esc(seasonName(ctx.S, season))} Leaders</h1><p>Season to date through ${esc(data.through)}. ${esc(ctx.S.leadersNote || 'Players need at least 35% of the league leader’s volume to qualify.')}</p>
     <div class="controls"><label for="season" style="color:#b9c3d3">Season</label><select id="season">${seasonOpts(ctx.S, ctx.info.seasons, season)}</select></div></section>
   ${Object.entries(pl.leaders).map(([k, v]) => group(k[0].toUpperCase() + k.slice(1), v)).join('')}`;
   document.getElementById('season').onchange = e => { location.hash = H.leaders(sport, e.target.value).slice(1); };

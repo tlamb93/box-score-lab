@@ -1,6 +1,6 @@
 import { SPORTS, COMING, GLOSSARY } from './sports/index.js';
 import { esc } from './format.js';
-import { get, H, dropCharts, skeleton, setGlossary, enableSorting, tidy } from './ui.js';
+import { get, setGz, H, dropCharts, skeleton, setGlossary, enableSorting, tidy } from './ui.js';
 import { board } from './views/board.js';
 import { game } from './views/game.js';
 import { teams, team } from './views/team.js';
@@ -71,7 +71,7 @@ async function route() {
   if (nav.stack.length > 60) nav.stack.splice(0, nav.stack.length - 60);
   saveNav();
   try {
-    manifest ??= await get('data/manifest.json');
+    if (!manifest) { manifest = await get('data/manifest.json'); setGz(manifest); }
     const r = parse();
     if (SPORTS[r.sport]) { lastSport = r.sport; try { localStorage.setItem('bsl-sport', r.sport); } catch {} }
     const sport = SPORTS[r.sport] ? r.sport : SPORTS[lastSport] ? lastSport : manifest.sports[0]?.id;

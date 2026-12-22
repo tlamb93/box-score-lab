@@ -145,7 +145,7 @@ const dayDiff = d => { const a = new Date(d); a.setHours(0, 0, 0, 0); const b = 
 const clock = d => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 // "Final", "Final/OT", "Tonight 8:15 PM", "Tomorrow 1:00 PM", "Sat 1:00 PM", "Sat, Jan 2 · 1:00 PM"
 export function statusText(g) {
-  if (g.status === 'final') return `Final${g.ot ? '/OT' : ''}`;
+  if (g.status === 'final') return `Final${g.so ? '/SO' : g.ot ? '/OT' : ''}`;
   const d = when(g), timed = !!(g.time || (g.iso && g.iso.length > 10));
   const n = dayDiff(d);
   const t = timed ? clock(d) : 'TBD';

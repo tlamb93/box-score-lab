@@ -39,9 +39,10 @@ export async function compare(ctx, season, a, b) {
 
   // EPA per game: passing EPA for passers, otherwise rushing + receiving EPA
   const gsGames = pid => {
-    const i = pl.columns.box.findIndex(c => c.label === 'GameSc');
+    const sec = S.compare.sec || 'box';
+    const i = pl.columns[sec].findIndex(c => c.label === 'GameSc');
     const out = {};
-    games(pid, 'box').sort((x, y) => String(x.date).localeCompare(String(y.date))).forEach((g, n) => { out[n + 1] = g.cells[i].v; });
+    games(pid, sec).sort((x, y) => String(x.date).localeCompare(String(y.date))).forEach((g, n) => { out[n + 1] = g.cells[i].v; });
     return out;
   };
   const epaGames = pid => {
@@ -64,7 +65,7 @@ export async function compare(ctx, season, a, b) {
     </div></section>
   ${ids.length === 2 ? `
   <section class="card"><div class="two">${ids.map((pid, k) => `<a class="who big" href="${H.player(sport, season, pid)}">${badge(pl.players[pid].teams.at(-1), T, 'lg')}<span><b>${esc(pl.players[pid].name)}</b><br><span class="dim">${esc([pl.players[pid].pos, pl.players[pid].teams.map(t => teamName(t, T)).join(' → ')].filter(Boolean).join(' · '))}</span></span><span class="key" style="background:${colors[k]};width:28px;height:5px"></span></a>`).join('')}</div></section>
-  <section class="card"><h2>${esc(S.compare.title)}</h2><div class="chart" id="cmpc"></div><p class="note">${esc(S.compare.note)}${S.id === 'nba' ? ' Bold rows in the tables below mark the better number.' : ''}</p></section>
+  <section class="card"><h2>${esc(S.compare.title)}</h2><div class="chart" id="cmpc"></div><p class="note">${esc(S.compare.note)}${S.daily ? ' Bold rows in the tables below mark the better number.' : ''}</p></section>
   ${profs.length === 2 ? `<section class="card"><h2>Skill Wheel</h2><div class="chart" id="cmpw"></div>
     <p class="fpl">${ids.map((pid, k) => `<span><i style="background:${colors[k]}"></i><b>${esc(pl.players[pid].name)}</b></span>`).join('')}</p>
     <p class="note">Each spoke is the player's season percentile for that skill among qualified players (see each player's page for what goes into it). Further out is better.</p></section>` : ''}

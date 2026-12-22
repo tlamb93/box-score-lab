@@ -66,7 +66,7 @@ export async function preview(ctx, id) {
   ${scouting}
   <div id="body">
     ${matchup(a, h)}${matchup(h, a)}
-    <section class="card"><h2>Recent Form</h2><div class="two">${form(a)}${form(h)}</div><p class="note">${S.id === 'nba' ? 'Points per 100 possessions' : 'EPA per play'}: offense, defense allowed, and net (offense minus defense).</p></section>
+    <section class="card"><h2>Recent Form</h2><div class="two">${form(a)}${form(h)}</div><p class="note">${esc(S.rateText || 'EPA per play')}: offense, defense allowed, and net (offense minus defense).</p></section>
     <section class="card"><h2>Key Players</h2><div class="two">${key(a)}${key(h)}</div><p class="note">${esc(S.keyNote)}</p></section>
   </div>`;
   if (fps[a] && fps[h]) fpMatchupDraw(a, h, T, fps, S.fpGroups, 'pfm');
@@ -80,12 +80,12 @@ const confLabel = p => p < 0.55 ? 'Toss-up' : p < 0.65 ? 'Slight edge' : p < 0.7
 
 function predictCard(P, M, { a, h, T, S, g, row }) {
   const nm = t => T[t]?.name || t;
-  const dec = S.id === 'nba' ? 0 : 0;
+  const dec = S.unitDec || 0;
   const ph = P.h, pa = P.a;
   const fav = P.wp_h >= 0.5 ? h : a, dog = fav === h ? a : h;
   const pf = Math.max(P.wp_h, 1 - P.wp_h);
   const by = Math.abs(P.margin);
-  const unit = 'points';
+  const unit = S.unit || 'points';
   const tm = P.teams;
   const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
   const rk = (x, k) => x[k] ? ` (${ord(x[k])} of ${x.of})` : '';
@@ -93,7 +93,7 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
 
   // track record in this confidence band
   const band = M?.buckets?.find(b => 100 * pf >= b.lo && 100 * pf < (b.hi === 100 ? 101 : b.hi));
-  const track = M?.n ? `This season the model has picked <b>${M.right} of ${M.n}</b> winners (${pctTxt(M.right / M.n)}), missing the final margin by ${M.mae} points on average.${band?.n >= 8 ? ` When it gave a team ${band.lo}–${band.hi}% like this, that team won <b>${band.won} of ${band.n}</b> (${pctTxt(band.won / band.n)}).` : ''}` : 'Not enough games yet to grade the model this season.';
+  const track = M?.n ? `This season the model has picked <b>${M.right} of ${M.n}</b> winners (${pctTxt(M.right / M.n)}), missing the final margin by ${M.mae} ${S.unit || "points"} on average.${band?.n >= 8 ? ` When it gave a team ${band.lo}–${band.hi}% like this, that team won <b>${band.won} of ${band.n}</b> (${pctTxt(band.won / band.n)}).` : ''}` : 'Not enough games yet to grade the model this season.';
 
   // why: build each team's projection from its parts
   const half = P.parts.edge / 2;
@@ -112,7 +112,7 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
   const drivers = [
     [Math.abs(offGap), `${nm(sideOf(offGap))} have the better offense by ${Math.abs(offGap).toFixed(1)} ${unit} a game${rk(tm[sideOf(offGap) === h ? 'h' : 'a'], 'rank_off')}`],
     [Math.abs(defGap), `${nm(sideOf(defGap))} have the better defense by ${Math.abs(defGap).toFixed(1)}${rk(tm[sideOf(defGap) === h ? 'h' : 'a'], 'rank_def')}`],
-    [P.neutral ? 0 : Math.abs(P.parts.edge), P.neutral ? '' : `${S.id === 'nba' ? 'home court' : 'home field'} is worth ${P.parts.edge.toFixed(1)} to ${nm(h)}`],
+    [P.neutral ? 0 : Math.abs(P.parts.edge), P.neutral ? '' : `${S.homeWord || 'home field'} is worth ${P.parts.edge.toFixed(1)} to ${nm(h)}`],
   ].filter(x => x[1]).sort((x, y) => y[0] - x[0]);
   const whyTxt = `${nm(fav)} by ${by.toFixed(1)}: ${drivers.map(x => x[1]).join('; ')}.` +
     (formTxt.length ? ` Recent form: ${formTxt.join('; ')}.` : '') +
@@ -121,9 +121,9 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
 
   // how it plays out
   const tdiff = P.total - P.lg_total;
-  const tempo = Math.abs(tdiff) < 0.04 * P.lg_total ? `Expect about league-average scoring: ${P.total.toFixed(0)} total points against a ${P.lg_total.toFixed(0)} average.`
-    : tdiff > 0 ? `Expect points: a projected ${P.total.toFixed(0)} total, ${tdiff.toFixed(0)} above the league average, with both offenses ${P.parts.home_off + P.parts.away_def > 0 && P.parts.away_off + P.parts.home_def > 0 ? 'in good spots' : 'getting help from the other defense'}.`
-    : `Expect a grind: a projected ${P.total.toFixed(0)} total, ${(-tdiff).toFixed(0)} below the league average.`;
+  const tempo = Math.abs(tdiff) < 0.04 * P.lg_total ? `Expect about league-average scoring: ${P.total.toFixed(dec)} total ${unit} against a ${P.lg_total.toFixed(dec)} average.`
+    : tdiff > 0 ? `Expect ${unit}: a projected ${P.total.toFixed(dec)} total, ${tdiff.toFixed(dec)} above the league average, with both offenses ${P.parts.home_off + P.parts.away_def > 0 && P.parts.away_off + P.parts.home_def > 0 ? 'in good spots' : 'getting help from the other defense'}.`
+    : `Expect a grind: a projected ${P.total.toFixed(dec)} total, ${(-tdiff).toFixed(dec)} below the league average.`;
   const edges = (o, d) => (S.previewMatch || []).map(([k, dk]) => {
     const r = row(o, 'Offense', k), q = row(d, 'Defense', dk);
     const ro = r?.cell?.rank, rd = q?.cell?.rank;
@@ -136,7 +136,7 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
   const keys = [best(a, ea), best(h, eh, ea[0]?.e > 0 ? ea[0].label : null)].filter(Boolean);
   const favList = fav === h ? eh : ea, dogList = fav === h ? ea : eh;
   const script = pf >= 0.75
-    ? `${nm(fav)} should control this one. ${dogList[0] && dogList[0].e > 0 ? `${poss(nm(dog))} upset path runs through ${dogList[0].label}, the one area where they hold a clear edge.` : `${nm(dog)} would need ${S.id === 'nba' ? 'a hot shooting night' : 'to win the turnover battle'}: there's no matchup where they hold a clear edge.`}`
+    ? `${nm(fav)} should control this one. ${dogList[0] && dogList[0].e > 0 ? `${poss(nm(dog))} upset path runs through ${dogList[0].label}, the one area where they hold a clear edge.` : `${nm(dog)} would need ${S.upsetNeed || 'to win the turnover battle'}: there's no matchup where they hold a clear edge.`}`
     : pf >= 0.6
       ? `${nm(fav)} are favored but not safe: in a game like this the underdog wins about ${Math.round(100 * (1 - pf))} times in 100. ${worst(fav, favList) ? cap(worst(fav, favList)) + ', which is where it could turn.' : ''}`
       : `A coin flip. Whoever wins those matchups probably wins the game; the model's lean to ${nm(fav)} is small.`;
@@ -145,7 +145,7 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
   const line = g.spread != null ? (() => {
     const lfav = g.spread > 0 ? h : a, ls = Math.abs(g.spread);
     const diff = P.margin - g.spread; // + = model likes home more than the market
-    const agree = Math.abs(diff) < 1.5 ? 'The model and the market agree.' : `The model likes ${nm(diff > 0 ? h : a)} ${Math.abs(diff).toFixed(1)} points more than the market.`;
+    const agree = Math.abs(diff) < 1.5 ? 'The model and the market agree.' : `The model likes ${nm(diff > 0 ? h : a)} ${Math.abs(diff).toFixed(1)} ${unit} more than the market.`;
     return `<p class="note">Betting line: ${ls === 0 ? 'pick’em' : `${esc(lfav)} −${ls}`}${g.total != null ? `, total ${g.total}` : ''}. Model: ${esc(fav)} −${by.toFixed(1)}, total ${P.total.toFixed(1)}. ${agree}</p>`;
   })() : '';
 
@@ -184,7 +184,7 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
     ${avSec}
     <h3 class="sh">How it plays out</h3>
     <p class="lede">${esc(how)}</p>
-    <p class="note">How it works: every team has an offense and a defense rating in points per game, fit to every result this season and adjusted for opponents (a blowout of a weak team counts for less), starting from last season's ratings faded toward average. Recent games count more: a game ${M?.half ? `${S.id === 'nba' ? M.half + ' days' : M.half + ' weeks'} old counts half as much as the latest one` : 'from earlier in the season counts for less'}, so a team that has turned a corner moves up quickly (on past seasons this helped, but only a little: recent form is noisy). A team's projection is the league average plus its offense plus the opponent's defense (points allowed above average) plus half the home edge. Win chances come from how far off the model's margins have been this season (±${P.sd} points is one standard deviation). It then adjusts for who's playing (the Lineup column). It doesn't know about rest, travel or motivation.</p>
+    <p class="note">How it works: every team has an offense and a defense rating in ${unit} per game, fit to every result this season and adjusted for opponents (a blowout of a weak team counts for less), starting from last season's ratings faded toward average. Recent games count more: a game ${M?.half ? `${S.daily ? M.half + ' days' : M.half + ' weeks'} old counts half as much as the latest one` : 'from earlier in the season counts for less'}, so a team that has turned a corner moves up quickly (on past seasons this helped, but only a little: recent form is noisy). A team's projection is the league average plus its offense plus the opponent's defense (${unit} allowed above average) plus half the home edge. Win chances come from how far off the model's margins have been this season (±${P.sd} ${unit} is one standard deviation).${S.lineupNote ?? " It then adjusts for who's playing (the Lineup column)."} It doesn't know about rest, travel or motivation.</p>
   </section>`;
 }
 const poss = n => n.endsWith('s') ? n + "'" : n + "'s";

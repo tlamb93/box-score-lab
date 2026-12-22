@@ -51,17 +51,17 @@ export async function team(ctx, season, t) {
   const games = d.games.map(g => {
     const res = g.us == null ? '' : g.us > g.them ? 'W' : g.us < g.them ? 'L' : 'T';
     return `<tr><td class="lbl"><a class="who" href="${H.game(sport, g.game)}"><span class="dim wk">${esc(S.gameLabel(g))}</span>${g.home ? 'vs' : '@'} ${badge(g.opp, T, 'sm')}${esc(g.opp)}</a></td>
-      <td><b class="${res === 'W' ? 'ok' : res === 'L' ? 'no' : ''}">${res}</b> ${g.us ?? ''}–${g.them ?? ''}</td><td>${fmt(g.off, RT.fmt)}</td><td>${fmt(g.def, RT.fmt)}</td></tr>`;
+      <td><b class="${res === 'W' ? 'ok' : res === 'L' ? 'no' : ''}">${res}</b> ${g.us ?? ''}–${g.them ?? ''}${g.so ? ' SO' : g.ot ? ' OT' : ''}</td><td>${fmt(g.off, RT.fmt)}</td><td>${fmt(g.def, RT.fmt)}</td></tr>`;
   }).join('');
 
   const playerTable = ({ key, title }) => {
     const cols = pl.season_columns?.[key] || pl.columns[key];
     const list = Object.entries(logs).filter(([, v]) => v[key]?.season).map(([pid, v]) => ({ pid, s: v[key].season, g: v[key].games.length }));
     if (!list.length) return '';
-    const vol = (s, g) => key === 'passing' ? +String(s[0].v).split('/')[1] : key === 'box' ? (+s[0].v || 0) * g : +s[0].v || 0;
+    const vol = (s, g) => key === 'passing' ? +String(s[0].v).split('/')[1] : key === 'box' || S.daily ? (+s[0].v || 0) * g : +s[0].v || 0;
     list.sort((p, q) => vol(q.s, q.g) - vol(p.s, p.g));
     return `<h3 class="sh">${esc(key === 'box' ? 'Per-game averages' : title)}</h3><div class="scroll"><table class="pt"><thead><tr><th class="lbl">Player</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>
-      ${list.slice(0, key === 'receiving' ? 8 : key === 'box' ? 12 : 5).map(({ pid, s }) => `<tr><td class="lbl"><a class="who" href="${H.player(sport, season, pid)}">${esc(pl.players[pid]?.name || pid)}</a></td>${s.map((c, i) => `<td>${chip(c, cols[i].fmt)}</td>`).join('')}</tr>`).join('')}
+      ${list.slice(0, key === 'receiving' ? 8 : key === 'box' ? 12 : key === 'skaters' ? 20 : 5).map(({ pid, s }) => `<tr><td class="lbl"><a class="who" href="${H.player(sport, season, pid)}">${esc(pl.players[pid]?.name || pid)}</a></td>${s.map((c, i) => `<td>${chip(c, cols[i].fmt)}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div>`;
   };
 
@@ -76,7 +76,7 @@ export async function team(ctx, season, t) {
     <p class="note">${esc(S.scoutNote)}</p></section>` : '';
   const met = o => {
     const gs = d.games.filter(g => g.opp === o && g.us != null);
-    return gs.map(g => `${g.us > g.them ? 'Won' : g.us < g.them ? 'Lost' : 'Tied'} ${g.us}–${g.them} ${S.id === 'nba' ? 'on ' + S.gameLabel(g) : 'in Wk ' + g.week}`).join('; ');
+    return gs.map(g => `${g.us > g.them ? 'Won' : g.us < g.them ? 'Lost' : 'Tied'} ${g.us}–${g.them} ${S.daily ? 'on ' + S.gameLabel(g) : 'in Wk ' + g.week}`).join('; ');
   };
   const muList = list => `<ul class="mu">${list.map(m => `<li><a class="who" href="${H.team(ctx.sport, season, m.team)}">${badge(m.team, T, 'sm')} ${esc(teamName(m.team, T))}</a>${met(m.team) ? `<span class="met">${esc(met(m.team))}</span>` : ''}
     <ul class="why">${m.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></li>`).join('')}</ul>`;
@@ -93,7 +93,7 @@ export async function team(ctx, season, t) {
   ${scout}
   ${matchups}
   <section class="card" id="trend"><h2>Season Story</h2><div class="chart" id="trc"></div>
-    <p class="note">Top: each game's margin, up for wins and down for losses. Bottom: ${S.id === 'nba' ? 'points per 100 possessions' : 'EPA per play'}, <span class="key" style="background:${esc(color)}"></span>offense (higher is better) and <span class="key dash"></span>defense allowed (lower is better). ${S.id === 'nba' ? 'Game numbers' : 'Week numbers'} along the bottom.</p></section>
+    <p class="note">Top: each game's margin, up for wins and down for losses. Bottom: ${esc((S.rateText || 'EPA per play').toLowerCase())}, <span class="key" style="background:${esc(color)}"></span>offense (higher is better) and <span class="key dash"></span>defense allowed (lower is better). ${S.daily ? 'Game numbers' : 'Week numbers'} along the bottom.</p></section>
   <section class="card" id="fingerprint"><h2>Percentile Fingerprint</h2>
     <div class="fp2"><div><h3 class="sh">Offense</h3><div class="chart" id="fpo"></div>${fp?.proe?.[0] != null ? `<p class="note">Pass rate over expected: ${fmt(fp.proe[0], 'signedpct1')}.</p>` : ''}</div>
     <div><h3 class="sh">Defense</h3><div class="chart" id="fpd"></div></div></div>
@@ -102,9 +102,9 @@ export async function team(ctx, season, t) {
   <section class="card" id="games"><h2>Games</h2><div class="scroll"><table class="pt"><thead><tr><th class="lbl">Opponent</th><th>Result</th><th>${esc(RT.offLabel)}</th><th>${esc(RT.defLabel)}</th></tr></thead><tbody>${games}</tbody></table></div></section>
   ${toolbar(`Shaded by rank among all teams${state.neutral && d.sections.neutral ? ', neutral situations only' : ''}`, S.neutral !== false)}
   <div id="body">${sections}<p class="note">Counting stats are per game. Ranks run from 1 (best) to the number of teams.</p></div>
-  <section class="card" id="roster"><h2>Players</h2>${S.playerSections.map(playerTable).join('')}<p class="note">${S.id === 'nba' ? 'Per-game averages with this team; shooting percentages from season totals.' : 'Season totals with this team.'}</p></section>`;
+  <section class="card" id="roster"><h2>Players</h2>${S.playerSections.map(playerTable).join('')}<p class="note">${esc(S.rosterNote || 'Season totals with this team.')}</p></section>`;
 
-  liveChart(document.getElementById('trc'), (el, w) => drawSeason(el, w, { games: d.games, color, rate: RT, label: g => S.gameLabel(g), axis: S.id === 'nba' ? (g, i) => i + 1 : g => g.week }));
+  liveChart(document.getElementById('trc'), (el, w) => drawSeason(el, w, { games: d.games, color, rate: RT, label: g => S.gameLabel(g), axis: S.daily ? (g, i) => i + 1 : g => g.week }));
   if (fp) for (const [id, side] of [['fpo', 'offense'], ['fpd', 'defense']]) {
     liveChart(document.getElementById(id), (el, w) => drawRadar(el, w, { axes: fp[side].axes, groups: ctx.S.fpGroups, series: [{ name: T[t]?.name, color, values: fp[side].values[0] }] }));
   }

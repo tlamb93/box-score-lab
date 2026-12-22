@@ -7,6 +7,7 @@ SPORTS = {
     "nfl": "sports.nfl",
     "nba": "sports.nba",
     "cfb": "sports.cfb",
+    "nhl": "sports.nhl",
     # "mlb": "sports.mlb",   # future
 }
 

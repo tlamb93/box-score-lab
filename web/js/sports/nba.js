@@ -4,6 +4,13 @@ export default {
   name: 'NBA',
   periodName: 'Week',
   daily: true, // scoreboard goes one day at a time
+  rateText: 'Points per 100 possessions',
+  rosterNote: 'Per-game averages with this team; shooting percentages from season totals.',
+  seasonRow: 'Per game',
+  playerLogNote: 'Shading needs 12 minutes in the game (and 5 FGA, 3 3PA or 3 FTA for shooting percentages). The per-game row is not shaded; its percentages come from season totals.',
+  leadersNote: 'Players need 35% of the most games played and 15 minutes per game.',
+  homeWord: 'home court',
+  upsetNeed: 'a hot shooting night',
   neutral: false,
   credit: 'Data: ESPN box scores and play-by-play via the sportsdataverse project. Win probability, the luck meter, write-ups and scouting reports are this app’s own.',
   seasonLabel: y => `${y - 1}–${String(y).slice(2)}`,

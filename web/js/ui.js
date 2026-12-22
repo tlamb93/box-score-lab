@@ -8,11 +8,24 @@ try {
 const save = () => { try { localStorage.setItem('pctMode', state.pct ? '1' : '0'); localStorage.setItem('neutral', state.neutral ? '1' : '0'); } catch {} };
 
 const cache = new Map();
+// Seasons whose data files are stored gzipped (path prefixes, from the manifest).
+let gzDirs = [];
+export function setGz(manifest) {
+  gzDirs = (manifest?.sports || []).flatMap(s => (s.gz || []).map(y => `data/${s.id}/${y}/`));
+}
+async function readJSON(r) {
+  const buf = await r.arrayBuffer();
+  const b = new Uint8Array(buf);
+  // A server may already have undone the gzip (Content-Encoding); check the magic bytes.
+  if (b[0] === 0x1f && b[1] === 0x8b) return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+  return JSON.parse(new TextDecoder().decode(buf));
+}
 export function get(path) {
   if (!cache.has(path)) {
-    cache.set(path, fetch(path).then(r => {
+    const url = path.endsWith('.json') && gzDirs.some(d => path.startsWith(d)) ? path + '.gz' : path;
+    cache.set(path, fetch(url).then(r => {
       if (!r.ok) throw new Error(`${path}: ${r.status}`);
-      return r.json();
+      return readJSON(r);
     }).catch(e => { cache.delete(path); throw e; }));
   }
   return cache.get(path);
@@ -137,7 +150,7 @@ export function drawWP(el, w, { pts, home, away, teams, marks, periods }) {
   const qs = Array.from({ length: P.n }, (_, i) => (i + 1) * P.len);
   for (let t = REG + P.ot; t <= xmax + 1 && xmax > REG; t += P.ot) qs.push(t);
   if (xmax > REG && qs[qs.length - 1] < xmax) qs.push(xmax);
-  const ql = ['Q1', 'Q2', 'Q3', 'Q4', 'OT', '2OT', '3OT', '4OT'];
+  const ql = P.label === 'P' ? ['P1', 'P2', 'P3', 'OT', '2OT', '3OT', '4OT', '5OT'] : ['Q1', 'Q2', 'Q3', 'Q4', 'OT', '2OT', '3OT', '4OT'];
   const at = x => { let best = pts[0]; for (const p of pts) if (p[0] <= x) best = p; return best[1]; };
   const id = 'c' + Math.random().toString(36).slice(2, 8);
   el.innerHTML = `<svg xmlns="${NS}" width="${w}" height="${h}" role="img" aria-label="Win probability through the game">

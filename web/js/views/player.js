@@ -21,7 +21,7 @@ export async function player(ctx, season, pid) {
     return `<section class="card" id="${key}"><h2>${esc(title)}</h2>
       <div class="scroll"><table class="pt"><thead><tr><th class="lbl">Game</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>
       ${games.map(g => `<tr><td class="lbl"><a class="who" href="${H.game(sport, g.game)}"><span class="dim wk">${esc(S.gameLabel(g))}</span>${badge(g.opp, T, 'sm')}${esc(g.opp || '')}</a></td>${g.cells.map((c, i) => `<td>${chip(c, cols[i].fmt, meta(cols[i].label, `qualifying player-games through ${S.daily ? S.gameLabel(g) : 'Week ' + g.week}`, { med: null }))}</td>`).join('')}</tr>`).join('')}
-      ${season_ ? `<tr class="tot"><td class="lbl">${S.id === 'nba' ? 'Per game' : 'Season'}</td>${season_.map((c, i) => `<td>${chip(c, scols[i].fmt)}</td>`).join('')}</tr>` : ''}
+      ${season_ ? `<tr class="tot"><td class="lbl">${esc(S.seasonRow || 'Season')}</td>${season_.map((c, i) => `<td>${chip(c, scols[i].fmt)}</td>`).join('')}</tr>` : ''}
       </tbody></table></div></section>`;
   };
 
@@ -33,9 +33,9 @@ export async function player(ctx, season, pid) {
     <div class="thd">${badge(team, T, 'lg')}<div><span class="city">${esc([p.pos, p.teams.map(t => T[t]?.name || t).join(' → ')].filter(Boolean).join(' · '))}</span><h1>${esc(p.name)}</h1><p>${esc(S.seasonLabel ? S.seasonLabel(season) : season)} game log · <a class="cmpbtn" href="${H.compare(sport, season, pid, '')}">Compare with another player ›</a></p></div></div>
   </section>
   ${toolbar(`Each game shaded against every qualifying player-game that season up to that ${S.daily ? 'day' : 'week'}`, false)}
-  ${prof ? profile(prof) : ''}
+  ${prof ? profile(prof, S) : ''}
   <div id="body">${S.playerSections.map(table).join('')}
-  <p class="note">${S.id === 'nba' ? 'Shading needs 12 minutes in the game (and 5 FGA, 3 3PA or 3 FTA for shooting percentages). The per-game row is not shaded; its percentages come from season totals.' : 'Shading needs 10 attempts, 5 rushes or 3 targets in the game. Season totals are not shaded.'}</p></div>`;
+  <p class="note">${esc(S.playerLogNote || 'Shading needs 10 attempts, 5 rushes or 3 targets in the game. Season totals are not shaded.')}</p></div>`;
   bindToolbar(() => player(ctx, season, pid));
   if (prof) liveChart(document.getElementById('skw'), (el, w) => drawRadar(el, Math.min(w, 460), {
     axes: prof.wheel.map(x => x.name), groups: prof.groups,
@@ -44,7 +44,7 @@ export async function player(ctx, season, pid) {
 }
 
 // Season profile: a skill wheel plus every box-score stat's season percentile.
-function profile(P) {
+function profile(P, S) {
   const bar = s => {
     const p = s.p;
     const cls = p == null ? 'na' : s.vol ? 'vol' : p < 50 ? 'lo' : 'hi';
@@ -52,7 +52,7 @@ function profile(P) {
     return `<div class="pr"><span class="pl">${esc(s.label)}</span><b>${esc(fmt(s.v, s.fmt))}</b>
       <span class="pbar ${cls}" style="--t:${t}"><i style="width:${p ?? 0}%"></i></span><span class="pp">${p == null ? '–' : p}</span></div>`;
   };
-  const box = P.stats.slice(0, P.stats.findIndex(s => s.label === 'ORtg'));
+  const box = P.stats.slice(0, P.split ?? P.stats.findIndex(s => s.label === 'ORtg'));
   const adv = P.stats.slice(box.length);
   return `<section class="card" id="profile"><h2>Season Profile</h2>
     ${P.q ? '' : `<p class="note warn">Small sample: ${P.n} game${P.n === 1 ? '' : 's'}, below the qualifying bar of ${esc(P.need)}. Numbers are still compared with qualified players.</p>`}
@@ -60,10 +60,10 @@ function profile(P) {
       <ol class="skl">${P.wheel.map((w, i) => { const g = P.groups.find(g => g.spokes.includes(i));
         return `<li><span class="sk-n" style="color:${g?.color}">${esc(w.name)}</span><b>${w.p == null ? '–' : ord(w.p)}</b><small>${esc(w.about)}</small></li>`; }).join('')}</ol></div>
     <p class="note">Skill wheel: each spoke averages the percentiles of the stats listed beside it, then ranks that against the ${P.pool} qualified players (${esc(P.need)}). Further out is better; the dashed ring is the middle.</p>
-    <h3 class="sh">Per-game averages and percentiles</h3>
+    <h3 class="sh">${esc(S.profileBoxTitle || 'Per-game averages and percentiles')}</h3>
     <div class="prg">${box.map(bar).join('')}</div>
     <h3 class="sh" style="margin-top:14px">Advanced</h3>
     <div class="prg">${adv.map(bar).join('')}</div>
-    <p class="note">The number at the right is the season percentile among the ${P.pool} qualified players: 50 is the middle, 99 the top. Grey bars are volume stats (minutes, attempts, usage), where more isn't better or worse. Turnovers and DRtg are flipped so a long green bar is always good. Shooting percentages need 4 FGA, 1 3PA or 1 FTA per game to be ranked. ORtg is points produced per 100 possessions used and DRtg points allowed per 100 possessions on the floor (Dean Oliver's individual ratings).</p>
+    <p class="note">The number at the right is the season percentile among the ${P.pool} qualified players: 50 is the middle, 99 the top. ${esc(S.profileNote || "Grey bars are volume stats (minutes, attempts, usage), where more isn't better or worse. Turnovers and DRtg are flipped so a long green bar is always good. Shooting percentages need 4 FGA, 1 3PA or 1 FTA per game to be ranked. ORtg is points produced per 100 possessions used and DRtg points allowed per 100 possessions on the floor (Dean Oliver's individual ratings).")}</p>
   </section>`;
 }

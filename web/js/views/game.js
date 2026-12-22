@@ -153,7 +153,7 @@ export async function game(ctx, id) {
     ${g.top.epa ? `<div class="seg" role="tablist" aria-label="Rank plays by"><button role="tab" aria-selected="false" aria-controls="tp-epa" id="t-epa">By EPA</button><button role="tab" aria-selected="true" aria-controls="tp-wp" id="t-wp">By win probability</button></div>` : ''}
     <div id="tp-wp" role="tabpanel" aria-labelledby="t-wp">${top(g.top.wp, 'wp')}</div>
     ${g.top.epa ? `<div id="tp-epa" role="tabpanel" aria-labelledby="t-epa" hidden>${top(g.top.epa, 'epa')}</div>` : ''}
-    <p class="note">${g.top.epa ? 'The ten plays that moved expected points or win probability the most' : 'The ten baskets that moved win probability the most'}, credited to the team they helped.${g.top.epa ? '' : ' The score shown is after the play, away team first.'}</p>
+    <p class="note">${g.top.epa ? 'The ten plays that moved expected points or win probability the most' : `The ten ${esc(S.swingWord || 'baskets')} that moved win probability the most`}, credited to the team they helped.${g.top.epa ? '' : ' The score shown is after the play, away team first.'}</p>
   </section>` : ''}
   ${toolbar(`Below ← median → above, vs. every team-game through ${g.week_label}${neutral ? ', neutral situations only' : ''}. Tap any stat to see what it means.`, S.neutral !== false)}
   <div id="body">

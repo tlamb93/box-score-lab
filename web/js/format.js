@@ -11,6 +11,10 @@ export function fmt(v, f) {
     case 'pct1': return (v * 100).toFixed(1) + '%';
     case 'signedpct1': return sign(v, 1) + '%';
     case 'num1': return v.toFixed(1);
+    case 'signed0': return sign(v, 0);
+    case 'signed2': return sign(v, 2);
+    case 'sv': return v >= 1 ? '1.000' : v.toFixed(3).replace(/^0/, '');
+    case 'toi': { const m = Math.floor(v), s = Math.round((v - m) * 60); return s === 60 ? `${m + 1}:00` : `${m}:${String(s).padStart(2, '0')}`; }
     case 'num2': return v.toFixed(2);
     case 'int': return String(Math.round(v));
     case 'sec': return v.toFixed(2) + 's';

@@ -7,6 +7,8 @@
 
 tools/uploaded.json holds the sha256 of every file in the artifact, as of
 the last upload. Batches respect the upload limits (256 files, ~58 MB).
+"remove" lists plain .json files online that now have a .json.gz twin:
+upload the batches first (the page code last), then remove those.
 """
 import hashlib
 import json
@@ -37,8 +39,12 @@ def main():
         up = json.load(fh)
     cur = local()
     changed = sorted(p for p, h in cur.items() if up.get(p) != h)
+    # plain files online whose season is now stored gzipped: take them away
+    remove = sorted(p for p in up if p not in cur and p + ".gz" in cur)
     if "--mark" in sys.argv:
         up.update({p: cur[p] for p in changed})
+        for p in remove:
+            up.pop(p, None)
         with open(DB, "w") as fh:
             json.dump(dict(sorted(up.items())), fh, indent=0)
         print(f"marked {len(changed)} files as uploaded")
@@ -52,7 +58,7 @@ def main():
         size += s
     if b:
         batches.append(b)
-    print(json.dumps({"changed": len(changed), "batches": batches}, indent=1))
+    print(json.dumps({"changed": len(changed), "batches": batches, "remove": remove}, indent=1))
 
 
 if __name__ == "__main__":

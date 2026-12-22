@@ -5,6 +5,7 @@
     python pipeline/build.py nfl --season 2025 2026
 """
 import argparse
+import gzip
 import json
 import os
 import sys
@@ -14,6 +15,21 @@ sys.path.insert(0, HERE)
 ROOT = os.path.dirname(HERE)
 
 from sports import SPORTS, get  # noqa: E402
+
+
+def compress(folder):
+    """Gzip every JSON file of a built season (the page unzips them as it loads
+    them): it keeps the artifact well under its size limit. mtime=0 keeps the
+    bytes, and so the upload hashes, the same when the content is."""
+    for root, _, files in os.walk(folder):
+        for f in files:
+            if f.endswith(".json"):
+                p = os.path.join(root, f)
+                with open(p, "rb") as fh:
+                    data = fh.read()
+                with open(p + ".gz", "wb") as fh:
+                    fh.write(gzip.compress(data, 9, mtime=0))
+                os.remove(p)
 
 
 def main():
@@ -28,6 +44,7 @@ def main():
     mod = get(args.sport)
     for season in args.season:
         mod.build(season, args.out, args.cache, refresh=args.refresh)
+        compress(os.path.join(args.out, args.sport, str(season)))
 
     # Manifest of every sport and season that has been built.
     manifest_path = os.path.join(args.out, "manifest.json")
@@ -44,7 +61,8 @@ def main():
         seasons = sorted(have | set(old.get(sid, [])), reverse=True)
         if seasons:
             m = get(sid).SPORT
-            manifest["sports"].append({"id": sid, "name": m["name"], "seasons": seasons})
+            gz = [s for s in seasons if os.path.exists(os.path.join(sdir, str(s), "index.json.gz"))]
+            manifest["sports"].append({"id": sid, "name": m["name"], "seasons": seasons, "gz": gz})
     with open(manifest_path, "w") as f:
         json.dump(manifest, f, indent=1)
     print("wrote", manifest_path)
