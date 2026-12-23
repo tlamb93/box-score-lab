@@ -229,12 +229,12 @@ def goalie_games(p, pb, names):
 
 # Box scores: (key, label, format, direction, qualify) -- qualify (col, min) to be shaded
 SKATER_BOX = [
-    ("toi", "TOI", "toi", 0, None), ("xgs", "xGameSc", "num2", 1, None), ("gmsc", "GameSc", "num2", 1, None),
+    ("toi", "TOI", "toi", 0, None), ("xgs", "xGameSc", "num2", 1, None), ("gmsc", "GameSc", "num2", 1, None), ("adj5", "Adj xG%", "pct1", 1, None),
     ("g", "G", "int", 1, None), ("a", "A", "int", 1, None), ("pts", "P", "int", 1, None),
     ("ixg", "xG", "num2", 1, None), ("xg_pct", "xG%", "pct1", 1, None),
     ("on5", "xG% On-Ice", "pct1", 1, ("on_toi5", 180)), ("off5", "xG% Off-Ice", "pct1", -1, ("on_toi5", 180)),
     ("rel5", "Rel xG%", "signedpct1", 1, ("on_toi5", 180)),
-    ("adj5", "Adj xG%", "pct1", 1, None), ("xgd5", "xG Diff", "signed2", 1, None),
+    ("xgd5", "xG Diff", "signed2", 1, None),
     ("sog", "SOG", "int", 1, None), ("pm", "+/-", "signed0", 1, None),
     ("hits", "HIT", "int", 0, None), ("blk", "BLK", "int", 1, None), ("take", "TK", "int", 1, None),
     ("give", "GV", "int", -1, None), ("pim", "PIM", "int", -1, None),
