@@ -6,6 +6,9 @@
 # from seed/. Afterwards, `python3 tools/changed.py` lists what to upload.
 set -euo pipefail
 cd "$(dirname "$0")"
+# A fresh machine may not have the Python packages yet (pyarrow reads the
+# downloaded parquet files): install them first; a no-op when present.
+python3 -m pip install -q -r requirements.txt
 mkdir -p .cache
 cp -rn seed/. .cache/ 2>/dev/null || true
 Y=$(date +%Y); M=$(date +%-m)
