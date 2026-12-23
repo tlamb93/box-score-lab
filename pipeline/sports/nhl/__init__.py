@@ -341,7 +341,8 @@ def _game_variant(tg, TP, MED, idx, teams, gid, day, sk, gl, PP, PMED, GP, GMED)
     skaters["note"] = (f"Shaded for skaters with {st.MIN_TOI}+ minutes, against every such skater-game this season. xG is the player's own expected goals; "
                        "xG% is the share of expected goals his team had while he was on the ice (all situations); xG% On-Ice and Off-Ice are the same "
                        "share at 5-on-5 with him on and off the ice (shaded with 3+ minutes at 5-on-5; Off-Ice is flipped, since a weak team without "
-                       "him flatters him), and Rel xG% is the difference. GameSc is Dom Luszczyszyn's Game Score. TOI and HIT are not shaded.")
+                       "him flatters him), and Rel xG% is the difference. Adj xG% is his 5-on-5 on-ice xG% with one xG of league-average play (about 12 "
+                       "minutes) blended in, so a few lucky shifts can't top the list; xG Diff is 5-on-5 xG for minus against with him on the ice. GameSc is Dom Luszczyszyn's Game Score. TOI and HIT are not shaded.")
     goalies = _box(gl, st.GOALIE_BOX, GP, GMED, day, teams, "toi", st.MIN_G_TOI)
     goalies["note"] = (f"Shaded for goalies with {st.MIN_G_TOI}+ minutes. xGA is the expected goals of the unblocked shots he faced; GSAx (goals saved "
                        "above expected) is xGA minus goals allowed. HD SV% is the save percentage on high-danger shots (xG of 15% or more).")
@@ -580,6 +581,8 @@ def _skater_season(sub):
     off_a = (sub["on5_team_a"] - sub["on_xa5"]).sum()
     v["off5"] = r(off_f, off_f + off_a)
     v["rel5"] = 100 * (v["on5"] - v["off5"]) if v["on5"] is not None and v["off5"] is not None else None
+    v["adj5"] = st.adj_xg_pct(on_f5, on_a5)
+    v["xgd5"] = on_f5 - on_a5
     return v, n
 
 
@@ -741,15 +744,13 @@ def _players(base, sk, gl, PP, GP, tg, gid_of):
                            lst(SKP, allsk, "gax", "Goals above expected", "signed1", min_txt="1 game"),
                            lst(SKP, SKQ, "ixg60", "Individual xG / 60", "num2", min_txt=skmin)],
         "Play driving": [lst(SKP, SKQ, "on5", "5v5 on-ice xG%", "pct1", min_txt=skmin), lst(SKP, SKQ, "rel5", "Rel xG% (on minus off)", "signedpct1", min_txt=skmin),
+                         lst(SKP, allsk, "xgd5", "5v5 on-ice xG differential", "signed1", min_txt="1 game"),
                          lst(SKP, SKQ, "gmsc", "Game Score per game", "num2", min_txt=skmin)],
         "Goalies": [lst(GLP, GLQ, "sv_pct", "Save %", "sv", min_txt=gmin), lst(GLP, GLP[anyg(GLP)], "gsax", "Goals saved above expected", "signed1", min_txt="1 game"),
                     lst(GLP, GLQ, "gsax60", "GSAx / 60", "signed2", min_txt=gmin)],
     }
     cols = {k: [{"label": l, "fmt": f} for _, l, f, _, _ in box] for k, box in (("skaters", st.SKATER_BOX), ("goalies", st.GOALIE_BOX))}
     write_json(os.path.join(base, "players.json"), {"columns": cols, "season_columns": cols, "players": index, "leaders": leaders})
-
-
-DAY_MIN_5 = 10  # 5-on-5 minutes for the daily on-ice list
 
 
 def _day_leaders(sk, gl, gid_of, n=15):
@@ -765,7 +766,8 @@ def _day_leaders(sk, gl, gid_of, n=15):
             {"label": "Game Score", "fmt": "num2", "rows": rows(pd.concat([sub, g]), "gmsc")},
             {"label": "Points", "fmt": "int", "rows": rows(sub[sub["pts"] > 0], "pts")},
             {"label": "Individual xG", "fmt": "num2", "rows": rows(sub, "ixg")},
-            {"label": "5v5 on-ice xG%", "fmt": "pct1", "min": f"{DAY_MIN_5}+ minutes at 5-on-5", "rows": rows(sub[sub["on_toi5"] >= DAY_MIN_5 * 60], "on5")},
+            {"label": "Adj xG% (5v5)", "fmt": "pct1", "rows": rows(sub[sub["on_toi5"] > 0], "adj5")},
+            {"label": "5v5 xG differential", "fmt": "signed2", "rows": rows(sub[sub["on_toi5"] > 0], "xgd5")},
             {"label": "Goalies: GSAx", "fmt": "signed2", "rows": rows(g[g["toi"] >= st.MIN_G_TOI], "gsax")},
         ]
     return out

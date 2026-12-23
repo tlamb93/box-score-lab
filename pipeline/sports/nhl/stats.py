@@ -153,12 +153,22 @@ def skater_games(p, pb, names, tg):
     off_a = tt["o_xgf5"].to_numpy() - d["on_xa5"].to_numpy()
     d["off5"] = _rate(off_f, off_f + off_a)
     d["rel5"] = 100 * (d["on5"] - d["off5"])
+    d["adj5"] = adj_xg_pct(d["on_xf5"], d["on_xa5"])
+    d["xgd5"] = d["on_xf5"] - d["on_xa5"]
     d["cf_pct5"] = _rate(d["on_cf5"], d["on_cf5"] + d["on_ca5"])
     # Game Score (Dom Luszczyszyn's weights)
     d["gmsc"] = (0.75 * d["g"] + 0.7 * d["a1"] + 0.55 * d["a2"] + 0.075 * d["sog"] + 0.05 * d["blk"]
                  + 0.15 * d["pd_"] - 0.15 * d["pt"] + 0.01 * d["fow"] - 0.01 * d["fol"]
                  + 0.05 * d["on_cf5"] - 0.05 * d["on_ca5"] + 0.15 * d["on_gf5"] - 0.15 * d["on_ga5"])
     return d
+
+
+ADJ_PRIOR = 1.0  # xG of league-average play (about 12 minutes of 5-on-5) blended into Adj xG%
+
+
+def adj_xg_pct(xf, xa):
+    """5v5 on-ice xG% pulled toward 50% by ADJ_PRIOR xG, so a few minutes can't top the list."""
+    return (xf + ADJ_PRIOR / 2) / (xf + xa + ADJ_PRIOR)
 
 
 def goalie_games(p, pb, names):
@@ -204,6 +214,7 @@ SKATER_BOX = [
     ("ixg", "xG", "num2", 1, None), ("xg_pct", "xG%", "pct1", 1, None),
     ("on5", "xG% On-Ice", "pct1", 1, ("on_toi5", 180)), ("off5", "xG% Off-Ice", "pct1", -1, ("on_toi5", 180)),
     ("rel5", "Rel xG%", "signedpct1", 1, ("on_toi5", 180)),
+    ("adj5", "Adj xG%", "pct1", 1, None), ("xgd5", "xG Diff", "signed2", 1, None),
     ("sog", "SOG", "int", 1, None), ("pm", "+/-", "signed0", 1, None),
     ("hits", "HIT", "int", 0, None), ("blk", "BLK", "int", 1, None), ("take", "TK", "int", 1, None),
     ("give", "GV", "int", -1, None), ("pim", "PIM", "int", -1, None),
