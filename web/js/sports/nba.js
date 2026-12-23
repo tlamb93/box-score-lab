@@ -74,7 +74,7 @@ export const GLOSSARY = {
   'TOV': 'Turnovers. Lower is better.',
   'AST%': 'Assist percentage: estimated share of teammates’ field goals he assisted while on the floor.',
   'BLK%': 'Block percentage: estimated share of opponent two-point attempts he blocked while on the floor.',
-  'Carry': 'Carry: points added over a replacement-level player handling the same load. Load = possessions used (team possessions × USG% × share of the game played); Carry = load × 2 × (TS% − replacement TS%), where replacement is the league TS% minus 5 points. One game: about +1 is typical, +3 good, +6 top 10%, below −3.5 bottom 10%. Season average: +0.6 typical, +1.6 good, +2.4 top 10%.',
+  'Carry': 'Carry: points added over a replacement-level player handling the same load. Load = possessions used (shots, free-throw trips and turnovers: team possessions × USG% × share of the game played). Carry = load × (points per possession − replacement), where replacement is league scoring per possession with 5 points of TS% taken off, and 5 possessions of league-average scoring are blended into each game so a short, perfect stint can’t pass for a star game. Turnovers count against him. One game (15+ minutes): about +1 is typical, +3 good, +5 top 10%, below −2 bottom 10%. Season average: +1.0 typical, +1.6 good, +2.5 top 10%.',
   'GameSc': 'Game Score (John Hollinger): PTS + 0.4 FGM − 0.7 FGA − 0.4 (FTA − FTM) + 0.7 OREB + 0.3 DREB + STL + 0.7 AST + 0.7 BLK − 0.4 PF − TOV. About 10 is an average game.',
   'Offensive Rating': 'Points scored per 100 possessions.',
   'Defensive Rating': 'Points allowed per 100 possessions. Lower is better.',

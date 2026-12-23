@@ -463,11 +463,13 @@ details.howto .note{margin-top:2px}
 .gh .sub{margin:0}.gh{padding-bottom:1px}.gh>:last-child{margin-bottom:0}
 
 /* ===== polish v2: navigation ===== */
-.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;min-height:40px;font-size:12.5px;color:#b9c3d3}
-.crumbs a{color:#cdd6e4;text-decoration:none;padding:6px 0}
-.crumbs a:hover{color:#fff;text-decoration:underline}
-.crumbs .sep{opacity:.55}
-.crumbs [aria-current]{color:#fff;font-weight:600}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:2px 0 10px;font-size:14px;color:#e6ecf5}
+.crumbs a{color:#fff;text-decoration:none;font-weight:500;padding:6px 13px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);line-height:1.2}
+.crumbs a:first-child::before{content:'‹';margin-right:6px;font-size:16px;line-height:0}
+.crumbs a:hover{background:rgba(255,255,255,.26)}
+.crumbs a:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.crumbs .sep{opacity:.75;font-size:16px}
+.crumbs [aria-current]{color:#fff;font-weight:700}
 .sbtn{flex:none;width:40px;height:40px;border-radius:50%;border:0;background:#1b2b44;color:#fff;display:grid;place-items:center;cursor:pointer}
 .sbtn:hover{background:#26395a}
 @media(max-width:430px){.brand{font-size:17px}.bar{gap:8px}.sports a{padding-inline:9px}}

@@ -114,22 +114,26 @@ def player_games(pb, tg):
 
 
 CARRY_GAP = 0.05  # replacement shooter: league TS% minus 5 points
+CARRY_PRIOR = 5   # possessions of league-average scoring blended into each game's efficiency
 
 
 def _carry(d, t_poss, team_mp):
     """Carry: points added over a replacement-level player handling the same
     load. Load = possessions used = team possessions x USG% x share of the
-    game played; efficiency = TS% against a replacement TS% (league TS% this
-    season minus 5 points). Carry = load x 2 x (TS% - replacement TS%).
-    A player with no shots or free throws has a TS% of 0 on whatever load he
-    used (turnovers)."""
+    game played (shots, free-throw trips and turnovers). Efficiency is points
+    per possession used, with CARRY_PRIOR possessions of league-average scoring
+    blended in so a 2-for-2 cameo can't look like a star game. Replacement is
+    league points per possession scaled down by 5 points of TS%.
+    Carry = load x (blended points per possession - replacement)."""
     att = d["fga"] + 0.44 * d["fta"]
     lg = d["pts"].sum() / (2 * att.sum()) if att.sum() else 0.55
-    d.attrs["carry_repl"] = lg - CARRY_GAP
-    load = t_poss * d["usg"].fillna(0).to_numpy() * _rate(d["mp"].to_numpy(), team_mp / 5)
-    ts = np.where(att.to_numpy() > 0, d["ts"].to_numpy(dtype=float), 0.0)
-    d["carry_load"] = np.nan_to_num(load)
-    d["carry"] = np.nan_to_num(load) * 2 * (np.nan_to_num(ts) - (lg - CARRY_GAP))
+    load = np.nan_to_num(t_poss * d["usg"].fillna(0).to_numpy() * _rate(d["mp"].to_numpy(), team_mp / 5))
+    pts = d["pts"].to_numpy(dtype=float)
+    lg_ppp = pts.sum() / load.sum() if load.sum() else 1.1
+    repl = lg_ppp * (lg - CARRY_GAP) / lg
+    d.attrs["carry_repl"] = repl
+    d["carry_load"] = load
+    d["carry"] = load * ((pts + CARRY_PRIOR * lg_ppp) / (load + CARRY_PRIOR) - repl)
 
 
 def _ratings(d, tm, team_mp):
