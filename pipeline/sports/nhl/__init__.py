@@ -146,6 +146,7 @@ def build(season, out_dir, cache_dir, refresh=False):
         d_["day"] = d_["game_id"].map(day_of).astype(int)
         d_["date_et"] = d_["game_id"].map(dict(zip(tg["gid"], tg["date"])))
         d_["pos"] = [pos_of.get(x, y) for x, y in zip(d_["pid"], d_["pos"])]
+    sk["grp"] = np.where(sk["pos"].eq("D"), "defense", "forwards")
 
     the = {a: "the " + v["name"] for a, v in T.items()}
     nm = {a: v["name"] for a, v in T.items()}
@@ -162,7 +163,13 @@ def build(season, out_dir, cache_dir, refresh=False):
             MED[k] = season_to_date_stats(vals, days_arr)
     row_of = {(g, t): i for i, (g, t) in enumerate(zip(tg["gid"], tg["team"]))}
 
-    PP, PMED = _player_pct(sk, st.SKATER_BOX, sk["toi"] >= st.MIN_TOI)
+    # forwards and defensemen are shaded against their own position
+    isD = sk["grp"].eq("defense").to_numpy()
+    q_sk = (sk["toi"] >= st.MIN_TOI).to_numpy()
+    PF, MF = _player_pct(sk, st.SKATER_BOX, q_sk & ~isD)
+    PD, MD = _player_pct(sk, st.SKATER_BOX, q_sk & isD)
+    PP = {k: [d if isD[i] else f for i, (f, d) in enumerate(zip(PF[k], PD[k]))] for k in PF}
+    PMED = {"forwards": MF, "defense": MD}
     GP, GMED = _player_pct(gl, st.GOALIE_BOX, gl["toi"] >= st.MIN_G_TOI)
     model = flow.WP(p)
     notable = _notable(tg, sk, gl, days_arr, day_label)
@@ -337,12 +344,16 @@ def _box(sub, box, P, MED, day, teams, sort, qual_min):
 
 
 def _game_variant(tg, TP, MED, idx, teams, gid, day, sk, gl, PP, PMED, GP, GMED):
-    skaters = _box(sk, st.SKATER_BOX, PP, PMED, day, teams, "toi", st.MIN_TOI)
-    skaters["note"] = (f"Shaded for skaters with {st.MIN_TOI}+ minutes, against every such skater-game this season. xG is the player's own expected goals; "
+    grp = (lambda g: sk[sk["grp"] == g]) if sk is not None else (lambda g: None)
+    forwards = _box(grp("forwards"), st.SKATER_BOX, PP, PMED["forwards"], day, teams, "toi", st.MIN_TOI)
+    defense = _box(grp("defense"), st.SKATER_BOX, PP, PMED["defense"], day, teams, "toi", st.MIN_TOI)
+    note = (f"Shaded for {{}} with {st.MIN_TOI}+ minutes, against every such game by a {{}} this season. xGameSc is this app's "
+                       "expected-goals Game Score (see the glossary). xG is the player's own expected goals; "
                        "xG% is the share of expected goals his team had while he was on the ice (all situations); xG% On-Ice and Off-Ice are the same "
                        "share at 5-on-5 with him on and off the ice (shaded with 3+ minutes at 5-on-5; Off-Ice is flipped, since a weak team without "
                        "him flatters him), and Rel xG% is the difference. Adj xG% is his 5-on-5 on-ice xG% with one xG of league-average play (about 12 "
                        "minutes) blended in, so a few lucky shifts can't top the list; xG Diff is 5-on-5 xG for minus against with him on the ice. GameSc is Dom Luszczyszyn's Game Score. TOI and HIT are not shaded.")
+    forwards["note"], defense["note"] = note.format("forwards", "forward"), note.format("defensemen", "defenseman")
     goalies = _box(gl, st.GOALIE_BOX, GP, GMED, day, teams, "toi", st.MIN_G_TOI)
     goalies["note"] = (f"Shaded for goalies with {st.MIN_G_TOI}+ minutes. xGA is the expected goals of the unblocked shots he faced; GSAx (goals saved "
                        "above expected) is xGA minus goals allowed. HD SV% is the save percentage on high-danger shots (xG of 15% or more).")
@@ -358,7 +369,7 @@ def _game_variant(tg, TP, MED, idx, teams, gid, day, sk, gl, PP, PMED, GP, GMED)
              "note": "Hits are not shaded: teams without the puck hit more. Giveaways and takeaways are counted by each arena's scorers, so compare them with care."},
         ],
         "breakdowns": [],
-        "players": {"skaters": skaters, "goalies": goalies},
+        "players": {"forwards": forwards, "defense": defense, "goalies": goalies},
         "fp": scout.game_fingerprint(TP, idx),
     }
 
@@ -407,7 +418,7 @@ def _story(tg, idx, teams, score, the, sk, gl, so):
     else:
         s.append(f"Expected goals were close ({xw:.1f}–{xl:.1f}), so the finishing and the goaltending decided it.")
     if sk is not None and len(sk):
-        star = sk.sort_values("gmsc", ascending=False).iloc[0]
+        star = sk.sort_values("xgs", ascending=False).iloc[0]
         bits = [f"{int(star['g'])} goal{'s' if star['g'] != 1 else ''}" if star["g"] else "", f"{int(star['a'])} assist{'s' if star['a'] != 1 else ''}" if star["a"] else ""]
         bits = " and ".join(b for b in bits if b)
         if bits:
@@ -574,7 +585,7 @@ def _skater_season(sub):
     r = lambda a, b: a / b if b else None
     toi = t("toi")
     on_f5, on_a5 = t("on_xf5"), t("on_xa5")
-    v = {"toi": toi / n, "gmsc": sub["gmsc"].mean(), "g": t("g"), "a": t("a"), "pts": t("pts"), "ixg": t("ixg"),
+    v = {"toi": toi / n, "xgs": sub["xgs"].mean(), "gmsc": sub["gmsc"].mean(), "g": t("g"), "a": t("a"), "pts": t("pts"), "ixg": t("ixg"),
          "xg_pct": r(t("on_xf"), t("on_xf") + t("on_xa")), "on5": r(on_f5, on_f5 + on_a5),
          "sog": t("sog"), "pm": t("pm"), "hits": t("hits"), "blk": t("blk"), "take": t("take"), "give": t("give"), "pim": t("pim")}
     off_f = (sub["on5_team_f"] - sub["on_xf5"]).sum()
@@ -590,11 +601,11 @@ def _goalie_season(sub):
     n = len(sub)
     t = lambda k: _sum(sub, k)
     sa, svs = t("sa"), t("sv")
-    return {"toi": t("toi") / n, "gmsc": sub["gmsc"].mean(), "sa": sa, "sv": svs, "ga": t("ga"), "sv_pct": svs / sa if sa else None,
+    return {"toi": t("toi") / n, "xgs": sub["xgs"].mean(), "gmsc": sub["gmsc"].mean(), "sa": sa, "sv": svs, "ga": t("ga"), "sv_pct": svs / sa if sa else None,
             "xga": t("xga"), "gsax": t("gsax"), "hd_sv": 1 - t("hd_ga") / t("hd_sa") if t("hd_sa") else None}, n
 
 
-SEASON_FMT = {"toi": "toi", "gmsc": "num2"}
+SEASON_FMT = {"toi": "toi", "gmsc": "num2", "xgs": "num2"}
 
 # Skill wheels: (name, [(stat, direction)], blurb) -- spokes average their parts' percentiles
 SK_WHEEL = [
@@ -602,7 +613,7 @@ SK_WHEEL = [
     ("Shooting", [("ixg60", 1), ("sog60", 1), ("gax", 1)], "Getting chances and burying them: individual xG and shots per 60, and goals above expected."),
     ("Playmaking", [("a1_60", 1), ("a60", 1)], "Primary assists and all assists per 60."),
     ("Play driving", [("on5", 1), ("cf_pct5", 1)], "His team's share of 5-on-5 expected goals and shot attempts with him on the ice."),
-    ("Impact", [("rel5", 1), ("gmsc", 1)], "5-on-5 xG% with him on the ice minus without him, and Game Score per game."),
+    ("Impact", [("rel5", 1), ("xgs", 1)], "5-on-5 xG% with him on the ice minus without him, and xGameSc per game."),
     ("Defense", [("xga60_on", -1), ("blk60", 1)], "Expected goals allowed per 60 with him on the ice at 5-on-5 (lower is better) and blocked shots per 60."),
     ("Puck winning", [("take60", 1), ("give60", -1)], "Takeaways per 60, and giveaways per 60 (fewer is better)."),
     ("Discipline", [("pen_diff60", 1)], "Penalties drawn minus penalties taken, per 60."),
@@ -615,14 +626,14 @@ SK_EXTRA = [("g60", "Goals / 60", "num2", 1), ("a60", "Assists / 60", "num2", 1)
             ("pen_diff60", "Penalty differential / 60", "signed2", 1), ("toi5", "5v5 TOI / game", "toi", 0)]
 G_WHEEL = [
     ("Save %", [("sv_pct", 1)], "Share of shots on goal stopped."),
-    ("Above expected", [("gsax60", 1)], "Goals saved above expected per 60: saves beyond what the quality of the shots faced predicts."),
+    ("Above expected", [("adj_gsax60", 1)], "Goals saved above expected per 60 (with 85 games of average goaltending blended in, since it's noisy): saves beyond what the quality of the shots faced predicts."),
     ("Big saves", [("hd_sv", 1)], "Save percentage on high-danger shots (xG of 15% or more)."),
     ("Routine saves", [("ld_sv", 1)], "Save percentage on everything else."),
     ("Rebound control", [("reb_rate", -1)], "Rebound chances allowed per save (fewer is better)."),
     ("Reliability", [("qs_pct", 1)], "Quality starts: share of starts with a save percentage of .900 or better."),
 ]
 G_GROUPS = [("Stopping", "#d97706", [0, 1]), ("Danger", "#9333ea", [2, 3]), ("Control", "#2563eb", [4]), ("Consistency", "#059669", [5])]
-G_EXTRA = [("gsax60", "GSAx / 60", "signed2", 1), ("ld_sv", "Non-HD SV%", "sv", 1), ("reb_rate", "Rebounds per save", "pct1", -1),
+G_EXTRA = [("adj_gsax60", "Adj GSAx / 60", "signed2", 1), ("gsax60", "GSAx / 60", "signed2", 1), ("ld_sv", "Non-HD SV%", "sv", 1), ("reb_rate", "Rebounds per save", "pct1", -1),
            ("qs_pct", "Quality starts", "pct1", 1), ("sa60", "Shots faced / 60", "num1", 0), ("xga60", "xGA / 60", "num2", 0)]
 
 
@@ -685,7 +696,7 @@ def _sk_extra(sub):
 def _g_extra(sub):
     toi = sub["toi"].sum() / 60 or np.nan
     starts = sub[sub["starter"]]
-    return {"gsax60": sub["gsax"].sum() / toi, "ld_sv": 1 - (sub["ga"].sum() - sub["hd_ga"].sum()) / max(1, sub["sa"].sum() - sub["hd_sa"].sum()),
+    return {"gsax60": sub["gsax"].sum() / toi, "adj_gsax60": sub["gsax"].sum() / (sub["toi"].sum() / 60 + st.GSAX_PRIOR_GAMES), "ld_sv": 1 - (sub["ga"].sum() - sub["hd_ga"].sum()) / max(1, sub["sa"].sum() - sub["hd_sa"].sum()),
             "reb_rate": sub["reb_a"].sum() / max(1, sub["sv"].sum()), "qs_pct": (starts["sv_pct"] >= 0.9).mean() if len(starts) else np.nan,
             "sa60": sub["sa"].sum() / toi, "xga60": sub["xga"].sum() / toi}
 
@@ -697,7 +708,9 @@ def _players(base, sk, gl, PP, GP, tg, gid_of):
     opp_of = T["opp"]
     date_of = dict(zip(tg["gid"], tg["date"]))
     logs, index = {}, {}
-    for df, key, box, P, season_fn in ((sk, "skaters", st.SKATER_BOX, PP, _skater_season), (gl, "goalies", st.GOALIE_BOX, GP, _goalie_season)):
+    fw, de = sk[sk["grp"] == "forwards"], sk[sk["grp"] == "defense"]
+    for df, key, box, P, season_fn in ((fw, "forwards", st.SKATER_BOX, PP, _skater_season), (de, "defense", st.SKATER_BOX, PP, _skater_season),
+                                       (gl, "goalies", st.GOALIE_BOX, GP, _goalie_season)):
         for (pid, team), sub in df.sort_values(["day", "game_id"]).groupby(["pid", "team"], sort=False):
             info = index.setdefault(pid, {"name": sub["name"].iloc[-1], "pos": sub["pos"].iloc[-1], "teams": []})
             if team not in info["teams"]:
@@ -714,8 +727,14 @@ def _players(base, sk, gl, PP, GP, tg, gid_of):
             info["teams"] = [t for t in info["teams"] if t != lt] + [lt]
     gmax = sk.groupby("pid").size().max()
     sk_need = max(1, int(0.35 * gmax))
-    skp, SKP, SKQ = _profiles(sk, _skater_season, _sk_extra, st.SKATER_BOX, SK_EXTRA, SK_WHEEL, SK_GROUPS,
-                              lambda P: (P["n"] >= sk_need) & (P["toi"] >= 10), f"{sk_need} games, 10 minutes per game")
+    # profiles compare each forward with forwards and each defenseman with defensemen
+    sk_q = lambda P: (P["n"] >= sk_need) & (P["toi"] >= 10)
+    fwp, FWP, FWQ = _profiles(fw, _skater_season, _sk_extra, st.SKATER_BOX, SK_EXTRA, SK_WHEEL, SK_GROUPS, sk_q, f"{sk_need} games, 10 minutes per game")
+    dep, DEP, DEQ = _profiles(de, _skater_season, _sk_extra, st.SKATER_BOX, SK_EXTRA, SK_WHEEL, SK_GROUPS, sk_q, f"{sk_need} games, 10 minutes per game")
+    for prof, word in ((fwp, "forwards"), (dep, "defensemen")):
+        for pr in prof.values():
+            pr["among"] = word
+    skp = {**fwp, **{k: v for k, v in dep.items() if k not in fwp or v["n"] > fwp[k]["n"]}}
     ggmax = gl.groupby("pid").size().max()
     g_need = max(1, int(0.35 * ggmax))
     glp, GLP, GLQ = _profiles(gl, _goalie_season, _g_extra, st.GOALIE_BOX, G_EXTRA, G_WHEEL, G_GROUPS,
@@ -734,22 +753,25 @@ def _players(base, sk, gl, PP, GP, tg, gid_of):
         top = d.nsmallest(n, key) if low else d.nlargest(n, key)
         return {"label": label, "fmt": fmt, "min": min_txt,
                 "rows": [{"pid": p, "name": index[p]["name"], "team": last_team.get(p), "v": r[key], "n": int(r["n"])} for p, r in top.iterrows()]}
-    allsk = SKP.assign(n=SKP["n"])
     anyg = lambda P: P["n"] >= 1
     skmin, gmin = f"{sk_need} games, 10 minutes per game", f"{g_need} games"
+
+    def sk_lists(P, Q):
+        return [lst(P, P, "pts", "Points", "int", min_txt="1 game"), lst(P, P, "g", "Goals", "int", min_txt="1 game"),
+                lst(P, P, "a", "Assists", "int", min_txt="1 game"), lst(P, Q, "xgs", "xGameSc per game", "num2", min_txt=skmin),
+                lst(P, P, "ixg", "Individual xG", "num1", min_txt="1 game"), lst(P, P, "gax", "Goals above expected", "signed1", min_txt="1 game"),
+                lst(P, Q, "ixg60", "Individual xG / 60", "num2", min_txt=skmin), lst(P, Q, "on5", "5v5 on-ice xG%", "pct1", min_txt=skmin),
+                lst(P, Q, "rel5", "Rel xG% (on minus off)", "signedpct1", min_txt=skmin),
+                lst(P, P, "xgd5", "5v5 on-ice xG differential", "signed1", min_txt="1 game"),
+                lst(P, Q, "gmsc", "Game Score per game", "num2", min_txt=skmin)]
     leaders = {
-        "Scoring": [lst(SKP, allsk, "g", "Goals", "int", min_txt="1 game"), lst(SKP, allsk, "a", "Assists", "int", min_txt="1 game"),
-                    lst(SKP, allsk, "pts", "Points", "int", min_txt="1 game")],
-        "Expected goals": [lst(SKP, allsk, "ixg", "Individual xG", "num1", min_txt="1 game"),
-                           lst(SKP, allsk, "gax", "Goals above expected", "signed1", min_txt="1 game"),
-                           lst(SKP, SKQ, "ixg60", "Individual xG / 60", "num2", min_txt=skmin)],
-        "Play driving": [lst(SKP, SKQ, "on5", "5v5 on-ice xG%", "pct1", min_txt=skmin), lst(SKP, SKQ, "rel5", "Rel xG% (on minus off)", "signedpct1", min_txt=skmin),
-                         lst(SKP, allsk, "xgd5", "5v5 on-ice xG differential", "signed1", min_txt="1 game"),
-                         lst(SKP, SKQ, "gmsc", "Game Score per game", "num2", min_txt=skmin)],
+        "Forwards": sk_lists(FWP, FWQ),
+        "Defense": sk_lists(DEP, DEQ),
         "Goalies": [lst(GLP, GLQ, "sv_pct", "Save %", "sv", min_txt=gmin), lst(GLP, GLP[anyg(GLP)], "gsax", "Goals saved above expected", "signed1", min_txt="1 game"),
-                    lst(GLP, GLQ, "gsax60", "GSAx / 60", "signed2", min_txt=gmin)],
+                    lst(GLP, GLQ, "adj_gsax60", "Adj GSAx / 60 (small samples pulled to 0)", "signed2", min_txt=gmin),
+                    lst(GLP, GLQ, "gsax60", "GSAx / 60", "signed2", min_txt=gmin), lst(GLP, GLQ, "xgs", "xGameSc per game", "num2", min_txt=gmin)],
     }
-    cols = {k: [{"label": l, "fmt": f} for _, l, f, _, _ in box] for k, box in (("skaters", st.SKATER_BOX), ("goalies", st.GOALIE_BOX))}
+    cols = {k: [{"label": l, "fmt": f} for _, l, f, _, _ in box] for k, box in (("forwards", st.SKATER_BOX), ("defense", st.SKATER_BOX), ("goalies", st.GOALIE_BOX))}
     write_json(os.path.join(base, "players.json"), {"columns": cols, "season_columns": cols, "players": index, "leaders": leaders})
 
 
@@ -762,12 +784,14 @@ def _day_leaders(sk, gl, gid_of, n=15):
             top = df.nsmallest(n, key) if low else df.nlargest(n, key)
             return [{"pid": r["pid"], "name": r["name"], "team": r["team"], "game": gid_of[r["game_id"]], "v": r[key]} for _, r in top.iterrows()]
         g = gl_by.get(d, gl.iloc[:0])
+        fw, de = sub[sub["grp"] == "forwards"], sub[sub["grp"] == "defense"]
         out[d] = [
-            {"label": "Game Score", "fmt": "num2", "rows": rows(pd.concat([sub, g]), "gmsc")},
-            {"label": "Points", "fmt": "int", "rows": rows(sub[sub["pts"] > 0], "pts")},
-            {"label": "Individual xG", "fmt": "num2", "rows": rows(sub, "ixg")},
-            {"label": "Adj xG% (5v5)", "fmt": "pct1", "rows": rows(sub[sub["on_toi5"] > 0], "adj5")},
-            {"label": "5v5 xG differential", "fmt": "signed2", "rows": rows(sub[sub["on_toi5"] > 0], "xgd5")},
+            {"label": "Forwards: xGameSc", "fmt": "num2", "rows": rows(fw, "xgs")},
+            {"label": "Defense: xGameSc", "fmt": "num2", "rows": rows(de, "xgs")},
+            {"label": "Forwards: Points", "fmt": "int", "rows": rows(fw[fw["pts"] > 0], "pts")},
+            {"label": "Defense: Points", "fmt": "int", "rows": rows(de[de["pts"] > 0], "pts")},
+            {"label": "Forwards: Adj xG%", "fmt": "pct1", "rows": rows(fw[fw["on_toi5"] > 0], "adj5")},
+            {"label": "Defense: Adj xG%", "fmt": "pct1", "rows": rows(de[de["on_toi5"] > 0], "adj5")},
             {"label": "Goalies: GSAx", "fmt": "signed2", "rows": rows(g[g["toi"] >= st.MIN_G_TOI], "gsax")},
         ]
     return out

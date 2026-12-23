@@ -39,8 +39,9 @@ export async function compare(ctx, season, a, b) {
 
   // EPA per game: passing EPA for passers, otherwise rushing + receiving EPA
   const gsGames = pid => {
-    const sec = S.compare.sec || 'box';
-    const i = pl.columns[sec].findIndex(c => c.label === 'GameSc');
+    const secs = [].concat(S.compare.sec || 'box');
+    const sec = secs.find(k => games(pid, k).length) || secs[0];
+    const i = pl.columns[sec].findIndex(c => c.label === (S.compare.col || 'GameSc'));
     const out = {};
     games(pid, sec).sort((x, y) => String(x.date).localeCompare(String(y.date))).forEach((g, n) => { out[n + 1] = g.cells[i].v; });
     return out;
@@ -85,7 +86,7 @@ export async function compare(ctx, season, a, b) {
     if (profs.length === 2) liveChart(document.getElementById('cmpw'), (el, w) => drawRadar(el, Math.min(w, 460), {
       axes: profs[0].wheel.map(x => x.name), groups: profs[0].groups,
       series: profs.map((P, k) => ({ name: pl.players[ids[k]].name, color: colors[k], values: P.wheel.map(x => x.p) })) }));
-    liveChart(document.getElementById('cmpc'), (el, w) => drawLines(el, w, series, nba ? { unit: 'GameSc', x: 'Game' } : { unit: 'EPA', x: 'Wk' }));
+    liveChart(document.getElementById('cmpc'), (el, w) => drawLines(el, w, series, nba ? { unit: S.compare.col || 'GameSc', x: 'Game' } : { unit: 'EPA', x: 'Wk' }));
   }
 }
 

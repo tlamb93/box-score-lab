@@ -61,7 +61,7 @@ export async function team(ctx, season, t) {
     const vol = (s, g) => key === 'passing' ? +String(s[0].v).split('/')[1] : key === 'box' || S.daily ? (+s[0].v || 0) * g : +s[0].v || 0;
     list.sort((p, q) => vol(q.s, q.g) - vol(p.s, p.g));
     return `<h3 class="sh">${esc(key === 'box' ? 'Per-game averages' : title)}</h3><div class="scroll"><table class="pt"><thead><tr><th class="lbl">Player</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>
-      ${list.slice(0, key === 'receiving' ? 8 : key === 'box' ? 12 : key === 'skaters' ? 20 : 5).map(({ pid, s }) => `<tr><td class="lbl"><a class="who" href="${H.player(sport, season, pid)}">${esc(pl.players[pid]?.name || pid)}</a></td>${s.map((c, i) => `<td>${chip(c, cols[i].fmt)}</td>`).join('')}</tr>`).join('')}
+      ${list.slice(0, key === 'receiving' ? 8 : key === 'box' ? 12 : key === 'forwards' ? 14 : key === 'defense' ? 9 : 5).map(({ pid, s }) => `<tr><td class="lbl"><a class="who" href="${H.player(sport, season, pid)}">${esc(pl.players[pid]?.name || pid)}</a></td>${s.map((c, i) => `<td>${chip(c, cols[i].fmt)}</td>`).join('')}</tr>`).join('')}
       </tbody></table></div>`;
   };
 

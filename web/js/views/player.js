@@ -59,11 +59,11 @@ function profile(P, S) {
     <div class="skw"><div class="chart" id="skw"></div>
       <ol class="skl">${P.wheel.map((w, i) => { const g = P.groups.find(g => g.spokes.includes(i));
         return `<li><span class="sk-n" style="color:${g?.color}">${esc(w.name)}</span><b>${w.p == null ? '–' : ord(w.p)}</b><small>${esc(w.about)}</small></li>`; }).join('')}</ol></div>
-    <p class="note">Skill wheel: each spoke averages the percentiles of the stats listed beside it, then ranks that against the ${P.pool} qualified players (${esc(P.need)}). Further out is better; the dashed ring is the middle.</p>
+    <p class="note">Skill wheel: each spoke averages the percentiles of the stats listed beside it, then ranks that against the ${P.pool} qualified ${P.among || 'players'} (${esc(P.need)}). Further out is better; the dashed ring is the middle.</p>
     <h3 class="sh">${esc(S.profileBoxTitle || 'Per-game averages and percentiles')}</h3>
     <div class="prg">${box.map(bar).join('')}</div>
     <h3 class="sh" style="margin-top:14px">Advanced</h3>
     <div class="prg">${adv.map(bar).join('')}</div>
-    <p class="note">The number at the right is the season percentile among the ${P.pool} qualified players: 50 is the middle, 99 the top. ${esc(S.profileNote || "Grey bars are volume stats (minutes, attempts, usage), where more isn't better or worse. Turnovers and DRtg are flipped so a long green bar is always good. Shooting percentages need 4 FGA, 1 3PA or 1 FTA per game to be ranked. ORtg is points produced per 100 possessions used and DRtg points allowed per 100 possessions on the floor (Dean Oliver's individual ratings).")}</p>
+    <p class="note">The number at the right is the season percentile among the ${P.pool} qualified ${P.among || 'players'}: 50 is the middle, 99 the top. ${esc(S.profileNote || "Grey bars are volume stats (minutes, attempts, usage), where more isn't better or worse. Turnovers and DRtg are flipped so a long green bar is always good. Shooting percentages need 4 FGA, 1 3PA or 1 FTA per game to be ranked. ORtg is points produced per 100 possessions used and DRtg points allowed per 100 possessions on the floor (Dean Oliver's individual ratings).")}</p>
   </section>`;
 }

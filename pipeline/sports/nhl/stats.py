@@ -142,7 +142,7 @@ def skater_games(p, pb, names, tg):
     d["fol"] = take(ix(fo, pid2))
     O = D.on_ice(p).set_index(["gid", "pid"])
     O = O[~O.index.duplicated()]
-    for c in ("toi", "toi5", "cf", "ca", "xf", "xa", "gf", "ga", "cf5", "ca5", "xf5", "xa5", "gf5", "ga5"):
+    for c in ("toi", "toi5", "cf", "ca", "xf", "xa", "gf", "ga", "cf5", "ca5", "xf5", "xa5", "gf5", "ga5", "toipp", "toipk", "xfpp", "xapk"):
         src = {"toi": "toi"}.get(c, c)
         d["on_" + c] = O[src].reindex(pd.MultiIndex.from_tuples(key)).fillna(0).to_numpy()
     T = tg.set_index(["gid", "team"])
@@ -160,7 +160,26 @@ def skater_games(p, pb, names, tg):
     d["gmsc"] = (0.75 * d["g"] + 0.7 * d["a1"] + 0.55 * d["a2"] + 0.075 * d["sog"] + 0.05 * d["blk"]
                  + 0.15 * d["pd_"] - 0.15 * d["pt"] + 0.01 * d["fow"] - 0.01 * d["fol"]
                  + 0.05 * d["on_cf5"] - 0.05 * d["on_ca5"] + 0.15 * d["on_gf5"] - 0.15 * d["on_ga5"])
+    d["xgs"] = xgame_score(d)
     return d
+
+
+# xGameSc: weights fit on 2025-26 to predict a blend of 25% the game's own results and 75% the
+# player's results in the rest of the season, then put on Game Score's scale. Tested on 2026-27.
+XGS_W = {"g": 0.92, "a1": 0.84, "a2": 0.68, "sog": 0.07, "pd_": 0.06, "ixg": 0.65}
+XGS_ONGD5, XGS_PP, XGS_PK, XGS_CONST = 0.07, 0.18, 0.19, -0.154
+PP_RATE, PK_RATE = 0.002132, 0.002078  # league xG per second for / against on the PP / PK (2025-26)
+
+
+def xgame_score(d):
+    pp_net = d["on_xfpp"] - PP_RATE * d["on_toipp"]   # power-play chances above an average unit
+    pk_net = PK_RATE * d["on_toipk"] - d["on_xapk"]   # penalty-kill chances prevented
+    return (sum(w * d[k] for k, w in XGS_W.items()) + XGS_ONGD5 * (d["on_gf5"] - d["on_ga5"])
+            + XGS_PP * pp_net + XGS_PK * pk_net + XGS_CONST)
+
+
+G_XGS_CONST = 0.21     # goalie xGameSc = 0.75 x GSAx + this, so an average goalie night matches Game Score
+GSAX_PRIOR_GAMES = 85  # games of league-average goaltending blended into Adj GSAx/60 (fit on 2025-26)
 
 
 ADJ_PRIOR = 1.0  # xG of league-average play (about 12 minutes of 5-on-5) blended into Adj xG%
@@ -204,12 +223,13 @@ def goalie_games(p, pb, names):
     ld_sa, ld_ga = d["sa"] - d["hd_sa"], d["ga"] - d["hd_ga"]
     d["ld_sv"] = 1 - _rate(ld_ga, ld_sa)
     d["gmsc"] = -0.75 * d["ga"] + 0.1 * d["sv"]
+    d["xgs"] = 0.75 * d["gsax"] + G_XGS_CONST
     return d.reset_index(drop=True)
 
 
 # Box scores: (key, label, format, direction, qualify) -- qualify (col, min) to be shaded
 SKATER_BOX = [
-    ("toi", "TOI", "toi", 0, None), ("gmsc", "GameSc", "num2", 1, None),
+    ("toi", "TOI", "toi", 0, None), ("xgs", "xGameSc", "num2", 1, None), ("gmsc", "GameSc", "num2", 1, None),
     ("g", "G", "int", 1, None), ("a", "A", "int", 1, None), ("pts", "P", "int", 1, None),
     ("ixg", "xG", "num2", 1, None), ("xg_pct", "xG%", "pct1", 1, None),
     ("on5", "xG% On-Ice", "pct1", 1, ("on_toi5", 180)), ("off5", "xG% Off-Ice", "pct1", -1, ("on_toi5", 180)),
@@ -220,7 +240,7 @@ SKATER_BOX = [
     ("give", "GV", "int", -1, None), ("pim", "PIM", "int", -1, None),
 ]
 GOALIE_BOX = [
-    ("toi", "TOI", "toi", 0, None), ("gmsc", "GameSc", "num2", 1, None), ("sa", "SA", "int", 0, None),
+    ("toi", "TOI", "toi", 0, None), ("xgs", "xGameSc", "num2", 1, None), ("gmsc", "GameSc", "num2", 1, None), ("sa", "SA", "int", 0, None),
     ("sv", "SV", "int", 1, None), ("ga", "GA", "int", -1, None), ("sv_pct", "SV%", "sv", 1, None),
     ("xga", "xGA", "num2", 0, None), ("gsax", "GSAx", "signed2", 1, None),
     ("hd_sv", "HD SV%", "sv", 1, ("hd_sa", 3)),

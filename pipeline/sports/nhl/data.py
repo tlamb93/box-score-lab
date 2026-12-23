@@ -157,11 +157,22 @@ def _long(p, mask, extra):
 
 def on_ice(p):
     """Per (game, player): TOI (all, 5v5) and on-ice shot and xG counts."""
-    t = _long(p, p["dur"] > 0, ["dur", "s5v5"])
+    hs, as_ = p["home_skaters"].to_numpy(dtype=float), p["away_skaters"].to_numpy(dtype=float)
+    both = (p["home_goalie_id"].notna() & p["away_goalie_id"].notna()).to_numpy()
+    p = p.assign(hpp=(hs > as_) & (hs <= 5) & both, app=(as_ > hs) & (as_ <= 5) & both,
+                 spp=((p["sk_for"] > p["sk_against"]) & (p["sk_for"] <= 5) & ~p["en"].astype(bool)).to_numpy())
+    t = _long(p, p["dur"] > 0, ["dur", "s5v5", "hpp", "app"])
     toi = t.groupby(["gid", "pid", "side"]).agg(toi=("dur", "sum")).reset_index()
     toi5 = t[t["s5v5"]].groupby(["gid", "pid"])["dur"].sum().rename("toi5")
-    s = _long(p, p["att"], ["sh_home", "fen", "goal", "xg", "s5v5", "hd"])
+    home = (t["side"] == "h").to_numpy()
+    on_pp, on_pk = np.where(home, t["hpp"], t["app"]).astype(bool), np.where(home, t["app"], t["hpp"]).astype(bool)
+    toipp = t[on_pp].groupby(["gid", "pid"])["dur"].sum().rename("toipp")
+    toipk = t[on_pk].groupby(["gid", "pid"])["dur"].sum().rename("toipk")
+    s = _long(p, p["att"], ["sh_home", "fen", "goal", "xg", "s5v5", "hd", "spp"])
     s["for"] = (s["side"] == "h") == s["sh_home"]
+    # power-play xG for (my team shooting with the extra man) and penalty-kill xG against
+    xpp = s[s["spp"] & s["for"]].groupby(["gid", "pid"])["xg"].sum().rename("xfpp")
+    xpk = s[s["spp"] & ~s["for"]].groupby(["gid", "pid"])["xg"].sum().rename("xapk")
     agg = {}
     for st, m in (("", np.ones(len(s), bool)), ("5", s["s5v5"].to_numpy())):
         x = s[m]
@@ -171,7 +182,7 @@ def on_ice(p):
             agg[f"c{side}{st}"] = g.size()
             agg[f"x{side}{st}"] = g["xg"].sum()
             agg[f"g{side}{st}"] = g["goal"].sum()
-    O = toi.set_index(["gid", "pid"]).join(toi5).join(pd.DataFrame(agg)).fillna(0)
+    O = toi.set_index(["gid", "pid"]).join(toi5).join([toipp, toipk, xpp, xpk]).join(pd.DataFrame(agg)).fillna(0)
     return O.reset_index()
 
 
