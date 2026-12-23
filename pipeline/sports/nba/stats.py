@@ -190,7 +190,7 @@ def _ratings(d, tm, team_mp):
 # (column, minimum) needed for the cell to be shaded; None = minutes only.
 BOX = [
     ("mp", "MIN", "int", 0, None), ("gmsc", "GameSc", "num1", 1, None), ("carry", "Carry", "signed1", 1, None),
-    ("usg", "USG%", "pct1", 0, None),
+    ("usg", "USG%", "pct1", 0, None), ("efg", "eFG%", "pct1", 1, ("fga", 5)), ("ts", "TS%", "pct1", 1, ("fga", 5)),
     ("pts", "PTS", "int", 1, None),
     ("trb", "TREB", "int", 1, None), ("ast", "AST", "int", 1, None),
     ("blk", "BLK", "int", 1, None), ("stl", "STL", "int", 1, None),
@@ -198,8 +198,7 @@ BOX = [
     ("fg3m", "3PM", "int", 1, None), ("fg3a", "3PA", "int", 0, None),
     ("ftm", "FTM", "int", 1, None), ("fta", "FTA", "int", 1, None),
     ("fg_pct", "FG%", "pct1", 1, ("fga", 5)), ("fg3_pct", "3P%", "pct1", 1, ("fg3a", 3)),
-    ("ft_pct", "FT%", "pct1", 1, ("fta", 3)), ("efg", "eFG%", "pct1", 1, ("fga", 5)),
-    ("ts", "TS%", "pct1", 1, ("fga", 5)),
+    ("ft_pct", "FT%", "pct1", 1, ("fta", 3)),
     ("orb", "OREB", "int", 1, None), ("drb", "DREB", "int", 1, None),
     ("tov", "TOV", "int", -1, None),
     ("orb_pct", "OREB%", "pct1", 1, None), ("drb_pct", "DREB%", "pct1", 1, None),

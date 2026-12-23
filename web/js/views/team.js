@@ -1,6 +1,8 @@
 import { esc, fmt, chip, ord } from '../format.js';
+import { pbars, pills, res } from '../collapse.js';
 import { get, teamLogs, badge, H, crumbs, seasonOpts, seasonName, state, toolbar, bindToolbar, bindJumps, liveChart, drawSeason, drawRadar, fpLegend, teamName, meta } from '../ui.js';
 
+const avg = (gs, k) => { const v = gs.map(g => g[k]).filter(x => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 const variant = t => t.sections[state.neutral && t.sections.neutral ? 'neutral' : 'all'];
 const find = (t, key, title) => {
   for (const s of variant(t)) if (!title || s.title === title) for (const r of s.rows) if (r.key === key) return r;
@@ -92,14 +94,17 @@ export async function team(ctx, season, t) {
   <nav class="jump sticky" aria-label="Sections"><a href="#scout" data-j>Scouting</a><a href="#matchups" data-j>Matchups</a><a href="#trend" data-j>Season</a><a href="#fingerprint" data-j>Fingerprint</a><a href="#games" data-j>Games</a>${S.teamJumps.map(([id, l]) => `<a href="#${id}" data-j>${esc(l)}</a>`).join('')}<a href="#roster" data-j>Players</a></nav>
   ${scout}
   ${matchups}
-  <section class="card" id="trend"><h2>Season Story</h2><div class="chart" id="trc"></div>
+  <section class="card" id="trend"><h2>Season Story</h2>
+    <div class="csum"><b>${esc(d.record)}</b> ${pills(d.games.filter(g => g.us != null).slice(-10).map(g => res(g, sport === 'nhl')))} <span class="dim">last ${Math.min(10, d.games.filter(g => g.us != null).length)} · ${esc(RT.offLabel)} ${fmt(avg(d.games.slice(-10), 'off'), RT.fmt)}, ${esc(RT.defLabel)} ${fmt(avg(d.games.slice(-10), 'def'), RT.fmt)} over that stretch</span></div><div class="chart" id="trc"></div>
     <p class="note">Top: each game's margin, up for wins and down for losses. Bottom: ${esc((S.rateText || 'EPA per play').toLowerCase())}, <span class="key" style="background:${esc(color)}"></span>offense (higher is better) and <span class="key dash"></span>defense allowed (lower is better). ${S.daily ? 'Game numbers' : 'Week numbers'} along the bottom.</p></section>
   <section class="card" id="fingerprint"><h2>Percentile Fingerprint</h2>
+    ${fp ? `<div class="csum">${['offense', 'defense'].map(k => { const ax = fp[k].axes, v = fp[k].values[0], o = ax.map((n, i) => [n, v[i]]).filter(x => x[1] != null).sort((x, y) => y[1] - x[1]);
+      return `<span class="ci row">${pbars(v)} <span><span class="dim">${k === 'offense' ? 'Offense' : 'Defense'}: best</span> ${esc(o[0]?.[0] || '')} <b>${o[0] ? ord(o[0][1]) : ''}</b><span class="dim"> · ${o.at(-1)?.[1] >= 50 ? 'lowest' : 'worst'}</span> ${esc(o.at(-1)?.[0] || '')} <b>${o.length ? ord(o.at(-1)[1]) : ''}</b></span></span>`; }).join('')}</div>` : ''}
     <div class="fp2"><div><h3 class="sh">Offense</h3><div class="chart" id="fpo"></div>${fp?.proe?.[0] != null ? `<p class="note">Pass rate over expected: ${fmt(fp.proe[0], 'signedpct1')}.</p>` : ''}</div>
     <div><h3 class="sh">Defense</h3><div class="chart" id="fpd"></div></div></div>
     ${fpLegend(ctx.S)}
     <p class="note">Each spoke is the team's standing among all ${n} teams this season${state.neutral ? ' in neutral situations' : ''}; further out is better for that unit (on defense, further out means allowing less). The dashed ring is the league middle.</p></section>
-  <section class="card" id="games"><h2>Games</h2><div class="scroll"><table class="pt"><thead><tr><th class="lbl">Opponent</th><th>Result</th><th>${esc(RT.offLabel)}</th><th>${esc(RT.defLabel)}</th></tr></thead><tbody>${games}</tbody></table></div></section>
+  <section class="card" id="games"><h2>Games</h2><div class="csum"><b>${esc(d.record)}</b> ${pills(d.games.filter(g => g.us != null).slice(-10).map(g => res(g, sport === 'nhl')))} <span class="dim">last ${Math.min(10, d.games.filter(g => g.us != null).length)}${sport === 'nhl' ? ' (O = overtime or shootout loss)' : ''}</span></div><div class="scroll"><table class="pt"><thead><tr><th class="lbl">Opponent</th><th>Result</th><th>${esc(RT.offLabel)}</th><th>${esc(RT.defLabel)}</th></tr></thead><tbody>${games}</tbody></table></div></section>
   ${toolbar(`Shaded by rank among all teams${state.neutral && d.sections.neutral ? ', neutral situations only' : ''}`, S.neutral !== false)}
   <div id="body">${sections}<p class="note">Counting stats are per game. Ranks run from 1 (best) to the number of teams.</p></div>
   <section class="card" id="roster"><h2>Players</h2>${S.playerSections.map(playerTable).join('')}<p class="note">${esc(S.rosterNote || 'Season totals with this team.')}</p></section>`;

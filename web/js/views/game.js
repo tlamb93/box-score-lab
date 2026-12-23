@@ -1,6 +1,7 @@
 import { esc, fmt, chip, ord } from '../format.js';
-import { pairTeams, get, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw } from '../ui.js';
+import { pairTeams, get, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw, formStrip } from '../ui.js';
 import { options, explorer } from './fourth.js';
+import { spark, edgeBar } from '../collapse.js';
 
 export async function game(ctx, id) {
   const { sport, S, app } = ctx;
@@ -87,6 +88,7 @@ export async function game(ctx, id) {
       return `<li>${badge(t, T, 'sm')}<span>${f.length ? esc(f.join('; ')) : 'No notable breaks either way'}.</span></li>`;
     }).join('');
     luck = `<section class="card" id="luck"><h2>Luck Meter</h2>
+      <div class="csum">${g.teams.map((t, k) => `<span class="ci">${badge(t, T, 'sm')} <span class="dim">expected</span> <b>${L.expected[k].toFixed(1)}</b> <span class="dim">actual</span> <b>${g.score[k]}</b></span>`).join('')}${win != null ? `<br><span class="dim">${esc(nm(g.teams[win]))} win ${Math.round(wp * 100)}% of games played like this</span>` : ''}</div>
       <div class="lk">${g.teams.map((t, k) => `<div class="lkt">${badge(t, T)}<div><span class="dim">Expected</span><b>${L.expected[k].toFixed(1)}</b></div><div><span class="dim">Actual</span><b>${g.score[k]}</b></div><div><span class="dim">Diff</span><b class="${g.score[k] - L.expected[k] >= 0 ? 'ok' : 'no'}">${fmt(g.score[k] - L.expected[k], 'signed1')}</b></div></div>`).join('')}</div>
       <div class="wpbar" role="img" aria-label="Post-game win expectancy"><span style="width:${(L.win_prob[0] * 100).toFixed(1)}%;background:${esc(T[a]?.color)}">${a} ${Math.round(L.win_prob[0] * 100)}%</span><span style="width:${(L.win_prob[1] * 100).toFixed(1)}%;background:${esc(T[h]?.color)}">${h} ${Math.round(L.win_prob[1] * 100)}%</span></div>
       <p class="lede">${verdict}</p>
@@ -94,13 +96,16 @@ export async function game(ctx, id) {
       <p class="note">${esc(S.luckNote)}</p></section>`;
   }
 
-  // fingerprint
+  // fingerprint: on how many spokes each offense reached past the defense across from it
+  const spokes = (o, d, to, td) => { const n = o.filter((v, i) => v != null && d[i] != null && v > d[i]).length;
+    return `<span class="ci">${badge(to, T, 'sm')} <span class="dim">offense won</span> <b>${n} of ${o.length}</b> <span class="dim">spokes</span></span>`; };
   const FP = V.fp;
   const FS = V.fp_season && V.fp_season[a] && V.fp_season[h] ? V.fp_season : null;
   const proeLine = FP ? FP.proe.map((v, k) => v == null ? '' : `${esc(nm(g.teams[k]))} ${fmt(v, 'signedpct1')}`).filter(Boolean).join(', ') : '';
 
   const fourth = g.fourth.length ? `<section class="card" id="fourth">
     <h2>Fourth Downs</h2>
+    <div class="csum"><b>${g.fourth.length}</b> <span class="dim">fourth downs ·</span> <b>${g.fourth.filter(d => !d.agree).length}</b> <span class="dim">calls the model disagreed with</span></div>
     <div class="scroll"><table class="pt fd"><thead><tr><th class="lbl">Situation</th><th>Call</th><th>Model</th><th>Go</th><th>FG</th><th>Punt</th><th>Conv. chance</th><th>Result</th></tr></thead><tbody>
     ${g.fourth.map((d, i) => {
       const best = Math.max(...Object.values(d.vals));
@@ -120,6 +125,7 @@ export async function game(ctx, id) {
     ${crumbs([[S.name, H.board(sport, season)], [g.week_label, H.board(sport, season, g.day || g.week)], [`${a} ${as}, ${h} ${hs}`]])}
     <div class="score">${side(a)}<div class="pts"><span class="${as < hs ? 'lose' : ''}">${as}</span><small>FINAL${g.ot ? '/OT' : ''}</small><span class="${hs < as ? 'lose' : ''}">${hs}</span></div>${side(h)}</div>
     <p class="sub">${esc(date)}${g.venue ? ' · ' + esc(g.venue) : ''}</p>
+    ${formStrip(g.form, g.teams, T, S, 'Entering this game')}
   </section>
   <nav class="jump sticky" aria-label="Sections">
     ${g.notable?.length ? '<a href="#notable" data-j>Notable</a>' : ''}${!V.team_sections.some(x => x.id === 'offensive') && g.story ? '<a href="#story" data-j>Story</a>' : ''}${g.wp?.length ? '<a href="#wp" data-j>Win prob.</a>' : ''}${L ? '<a href="#luck" data-j>Luck</a>' : ''}${FP ? '<a href="#fingerprint" data-j>Fingerprint</a>' : ''}${g.top?.wp?.length ? '<a href="#top" data-j>Top plays</a>' : ''}${V.team_sections.map(s => `<a href="#${s.id}" data-j>${esc(JUMP[s.id] || s.title)}</a>`).join('')}${V.breakdowns.length ? '<a href="#splits" data-j>Splits</a>' : ''}
@@ -130,12 +136,14 @@ export async function game(ctx, id) {
   ${notable}
   ${g.wp?.length ? `<section class="card" id="wp">
     <h2>Win Probability</h2>
+    <div class="csum">${spark(g.wp, { color: T[h]?.color })} <span class="dim">${as === hs ? '' : `${esc(nm(as > hs ? h : a))}’ best chance was ${Math.round(100 * (as > hs ? Math.max(...g.wp.map(x => x[1])) : 1 - Math.min(...g.wp.map(x => x[1]))))}%`}${g.top?.wp?.[0] ? ` · biggest swing ${esc(g.top.wp[0].team)} +${(g.top.wp[0].v * 100).toFixed(0)}%` : ''}</span></div>
     <div class="chart" id="wpc"></div>
     <p class="note">${esc(nm(h))} above the line, ${esc(nm(a))} below. Numbered dots are the three biggest swings, listed first under Top plays. ${esc(S.wpNote)}</p>
   </section>` : ''}
   ${luck}
   ${FP ? `<section class="card" id="fingerprint">
     <h2>Percentile Fingerprint</h2>
+    <div class="csum">${spokes(FP.offense.values[0], FP.defense.values[1], a, h)}${spokes(FP.offense.values[1], FP.defense.values[0], h, a)}</div>
     ${FS ? `<div class="seg fpseg" role="tablist" aria-label="Fingerprint view"><button role="tab" aria-selected="true" aria-controls="fp-gm" id="t-fpgm">This game</button><button role="tab" aria-selected="false" aria-controls="fp-ss" id="t-fpss">Season</button></div>` : ''}
     <div id="fp-gm" role="tabpanel" aria-labelledby="t-fpgm">
       ${fpMatchupHTML(a, h, T, 'fpg')}

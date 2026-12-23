@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 import predict
-from common import season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
+from common import recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from . import flow, scout, stats as st, story
 
 SPORT = {"id": "nba", "name": "NBA"}
@@ -178,6 +178,9 @@ def build(season, out_dir, cache_dir, refresh=False):
     tg["o_xpts"] = [xo.get((g, o)) for g, o in zip(tg["game_id"], tg["opp"])]
     luck_sd = float(np.std((tg["pts"] - tg["o_pts"]) - (tg["xpts"] - tg["o_xpts"]))) or 8.0
     sigma = flow.fit_sigma(pbp)
+    tg["_w"] = (tg["pts"] > tg["o_pts"]).astype(int)
+    tg["_l"] = (tg["pts"] < tg["o_pts"]).astype(int)
+    form = recent_form(tg, "team", "day", "_w", "_l", "pts", "o_pts", poss="poss")
 
     notable = _notable(tg, pg, weeks_arr, day_label)
     pbp_by = dict(tuple(pbp.groupby("gid")))
@@ -218,6 +221,7 @@ def build(season, out_dir, cache_dir, refresh=False):
             "story": _story(tg, pg, TP, idx, teams, score, the, gid, dy, lg, pre_by_week, fl, names),
             "luck": _luck(tg, idx, teams, luck_sd, lg, ft_season),
             "notable": notable.get(gid, []),
+            "form": {t: form(t, dy) for t in teams},
         }
         if dy not in fp_day:
             fp_day[dy] = st.season(tg[tg["day"] <= dy])
@@ -286,7 +290,8 @@ def build(season, out_dir, cache_dir, refresh=False):
         for g in wk:
             if g["preview"] and g["away"] in S.index and g["home"] in S.index:
                 a_, h_ = g["away"], g["home"]
-                pv[g["id"]] = {a_: scout.preview(S, R, a_, h_, the), h_: scout.preview(S, R, h_, a_, the)}
+                pv[g["id"]] = {a_: scout.preview(S, R, a_, h_, the), h_: scout.preview(S, R, h_, a_, the),
+                               "form": {t: form(t, day_of[g["id"].split("_")[-1]]) for t in (a_, h_)}}
             if g["id"] in preds:
                 pv.setdefault(g["id"], {})["pred"] = preds[g["id"]]
     pv["_model"] = model_rec

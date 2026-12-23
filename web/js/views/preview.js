@@ -1,6 +1,7 @@
 import { esc, fmt, chip } from '../format.js';
-import { pairTeams, get, teamLogs, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw } from '../ui.js';
+import { pairTeams, get, teamLogs, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, formStrip } from '../ui.js';
 import { line } from './board.js';
+import { pills, res } from '../collapse.js';
 
 
 export async function preview(ctx, id) {
@@ -56,17 +57,23 @@ export async function preview(ctx, id) {
     <div class="score">${[a, '@', h].map(t => t === '@' ? `<div class="pts"><small>${esc(when.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}<br>${g.time ? esc(when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })) : ''}</small></div>`
       : `<a class="side" href="${H.team(sport, season, t)}">${badge(t, T, 'lg')}<span class="city">${esc(T[t]?.city)}</span><span class="tn">${esc(T[t]?.name)}</span><span class="city">${esc(data.teams[t]?.record || '')}</span></a>`).join('')}</div>
     <p class="sub">Preview${g.venue ? ' · ' + esc(g.venue) : ''}${line(g) ? ' · ' + esc(line(g)) : ''}</p>
+    ${formStrip(pvs[id]?.form, [a, h], T, S, 'Recent form')}
   </section>
   ${toolbar(`Season to date through ${data.through}, shaded by rank among all teams`, S.neutral !== false)}
   ${prediction}
   ${fps[a] && fps[h] ? `<section class="card" id="fingerprint"><h2>Fingerprint Matchups</h2>
+    <div class="csum">${[[a, h], [h, a]].map(([o, d]) => { const ov = fps[o].offense.values[0], dv = fps[d].defense.values[0];
+      return `<span class="ci">${badge(o, T, 'sm')} <span class="dim">offense ahead on</span> <b>${ov.filter((v, i) => v != null && dv[i] != null && v > dv[i]).length} of ${ov.length}</b> <span class="dim">spokes</span></span>`; }).join('')}</div>
     ${fpMatchupHTML(a, h, T, 'pfm')}
     <div><p class="note">Each team's season through ${esc(data.through)}: each offense laid over the defense it faces (dashed). Every spoke pairs an offensive stat with the defense's answer to it, and further out is better for both, so where the solid shape reaches past the dashed one the offense has the edge, and where the dashed one reaches further the defense does. Ranks are among all teams${state.neutral ? ', neutral situations' : ''}.</p></div>
     ${fpLegend(S)}</section>` : ''}
   ${scouting}
   <div id="body">
     ${matchup(a, h)}${matchup(h, a)}
-    <section class="card"><h2>Recent Form</h2><div class="two">${form(a)}${form(h)}</div><p class="note">${esc(S.rateText || 'EPA per play')}: offense, defense allowed, and net (offense minus defense).</p></section>
+    <section class="card" id="form"><h2>Recent Form</h2>
+      <div class="csum">${[a, h].map(t => { const gs = (data.teams[t]?.games || []).filter(x => x.us != null).slice(-5);
+        return `<span class="ci">${badge(t, T, 'sm')} <b>${esc(data.teams[t]?.record || '')}</b> ${pills(gs.map(x => res(x, sport === 'nhl')))}</span>`; }).join('')}</div>
+      <div class="two">${form(a)}${form(h)}</div><p class="note">${esc(S.rateText || 'EPA per play')}: offense, defense allowed, and net (offense minus defense).</p></section>
     <section class="card"><h2>Key Players</h2><div class="two">${key(a)}${key(h)}</div><p class="note">${esc(S.keyNote)}</p></section>
   </div>`;
   if (fps[a] && fps[h]) fpMatchupDraw(a, h, T, fps, S.fpGroups, 'pfm');
@@ -166,6 +173,8 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
   const spanTxt = m => m >= 0 ? `${esc(nm(h))} by ${Math.round(m)}` : `${esc(nm(a))} by ${Math.round(-m)}`;
   const wA = 100 * (1 - P.wp_h);
   return `<section class="card pred" id="prediction"><h2>Prediction</h2>
+    <div class="csum"><b>${esc(nm(fav))} by ${by.toFixed(1)}</b> <span class="dim">· win ${pctTxt(pf)} · total ${P.total.toFixed(1)}</span>
+      <span class="mmeter" aria-hidden="true"><i style="flex:${wA};background:${esc(ca)}"></i><i style="flex:${100 - wA};background:${esc(ch)}"></i></span></div>
     <div class="pscore">
       <div>${badge(a, T)}<span class="pn">${esc(nm(a))}</span><span class="pv">${pa.toFixed(dec)}</span><span class="rng">${P.range.a[0]}–${P.range.a[1]}</span></div>
       <div class="pmid"><b>${esc(nm(fav))} by ${by.toFixed(1)}</b><span>total ${P.total.toFixed(1)}</span></div>

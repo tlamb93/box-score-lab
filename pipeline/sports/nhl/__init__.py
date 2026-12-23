@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 import predict
-from common import season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
+from common import recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from ..nba.story import cap, ordinal
 from . import data as D, flow, scout, stats as st
 from .teams import TEAMS
@@ -137,6 +137,11 @@ def build(season, out_dir, cache_dir, refresh=False):
     tg["ot"] = tg["gid"].map(maxper).fillna(3) > 3
     tg["so"] = tg["gid"].isin(so)
 
+    tg["_w"] = (tg["score"] > tg["o_score"]).astype(int)
+    tg["_l"] = ((tg["score"] < tg["o_score"]) & ~tg["ot"]).astype(int)
+    tg["_otl"] = ((tg["score"] < tg["o_score"]) & tg["ot"]).astype(int)
+    form = recent_form(tg, "team", "day", "_w", "_l", "xgf", "o_xgf", otl="_otl")
+
     sk = st.skater_games(p[p["gid"].isin(played)], pb, names, tg)
     sk = sk[sk["game_id"].isin(played)].reset_index(drop=True)
     gl = st.goalie_games(p[p["gid"].isin(played)], pb, names)
@@ -202,6 +207,7 @@ def build(season, out_dir, cache_dir, refresh=False):
             "story": _story(tg, idx, teams, score, the, sk_by.get(gid), gl_by.get(gid), so_),
             "luck": _luck(tg, idx, teams, gl_by.get(gid)),
             "notable": notable.get(gid, []),
+            "form": {t: form(t, dy) for t in teams},
         }
         if dy not in fp_day:
             fp_day[dy] = st.season(tg[tg["day"] <= dy])
@@ -273,7 +279,8 @@ def build(season, out_dir, cache_dir, refresh=False):
         for g in dd:
             if g["preview"] and g["away"] in S.index and g["home"] in S.index:
                 a_, h_ = g["away"], g["home"]
-                pv[g["id"]] = {a_: scout.preview(S, R, a_, h_, the), h_: scout.preview(S, R, h_, a_, the)}
+                pv[g["id"]] = {a_: scout.preview(S, R, a_, h_, the), h_: scout.preview(S, R, h_, a_, the),
+                               "form": {t: form(t, day_of[g["id"].split("_")[-1]]) for t in (a_, h_)}}
             if g["id"] in preds:
                 pv.setdefault(g["id"], {})["pred"] = preds[g["id"]]
     pv["_model"] = model_rec

@@ -98,7 +98,7 @@ async function route() {
       case 'today': await today(ctx, manifest); break;
       default: await board(ctx, season, r.week);
     }
-    tidy(app);
+    tidy(app, r.view);
     if (back && nav.pos[h] != null) scrollTo({ top: nav.pos[h], behavior: 'instant' });
   } catch (e) {
     console.error(e);

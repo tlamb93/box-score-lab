@@ -1,4 +1,5 @@
 import { esc, chip, fmt, ord } from '../format.js';
+import { pbars } from '../collapse.js';
 import { get, teamLogs, badge, H, crumbs, toolbar, bindToolbar, teamName, meta, liveChart, drawRadar } from '../ui.js';
 
 export async function player(ctx, season, pid) {
@@ -54,7 +55,9 @@ function profile(P, S) {
   };
   const box = P.stats.slice(0, P.split ?? P.stats.findIndex(s => s.label === 'ORtg'));
   const adv = P.stats.slice(box.length);
+  const sk = P.wheel.map(w => [w.name, w.p]).filter(x => x[1] != null).sort((x, y) => y[1] - x[1]);
   return `<section class="card" id="profile"><h2>Season Profile</h2>
+    <div class="csum">${pbars(P.wheel.map(w => w.p))} ${sk.slice(0, 2).map(([n, p]) => `${esc(n)} <b>${ord(p)}</b>`).join(' · ')}${sk.length > 2 ? ` <span class="dim">· weakest</span> ${esc(sk.at(-1)[0])} <b>${ord(sk.at(-1)[1])}</b>` : ''}</div>
     ${P.q ? '' : `<p class="note warn">Small sample: ${P.n} game${P.n === 1 ? '' : 's'}, below the qualifying bar of ${esc(P.need)}. Numbers are still compared with qualified players.</p>`}
     <div class="skw"><div class="chart" id="skw"></div>
       <ol class="skl">${P.wheel.map((w, i) => { const g = P.groups.find(g => g.spokes.includes(i));

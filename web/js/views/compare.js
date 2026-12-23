@@ -66,8 +66,12 @@ export async function compare(ctx, season, a, b) {
     </div></section>
   ${ids.length === 2 ? `
   <section class="card"><div class="two">${ids.map((pid, k) => `<a class="who big" href="${H.player(sport, season, pid)}">${badge(pl.players[pid].teams.at(-1), T, 'lg')}<span><b>${esc(pl.players[pid].name)}</b><br><span class="dim">${esc([pl.players[pid].pos, pl.players[pid].teams.map(t => teamName(t, T)).join(' → ')].filter(Boolean).join(' · '))}</span></span><span class="key" style="background:${colors[k]};width:28px;height:5px"></span></a>`).join('')}</div></section>
-  <section class="card"><h2>${esc(S.compare.title)}</h2><div class="chart" id="cmpc"></div><p class="note">${esc(S.compare.note)}${S.daily ? ' Bold rows in the tables below mark the better number.' : ''}</p></section>
-  ${profs.length === 2 ? `<section class="card"><h2>Skill Wheel</h2><div class="chart" id="cmpw"></div>
+  <section class="card"><h2>${esc(S.compare.title)}</h2><div class="csum" id="cmpsum"></div><div class="chart" id="cmpc"></div><p class="note">${esc(S.compare.note)}${S.daily ? ' Bold rows in the tables below mark the better number.' : ''}</p></section>
+  ${profs.length === 2 ? `<section class="card"><h2>Skill Wheel</h2>
+    <div class="csum">${ids.map((pid, k) => { const mine = profs[k].wheel, other = profs[1 - k].wheel;
+      const n = mine.filter((x, i) => x.p != null && other[i]?.p != null && x.p > other[i].p).length;
+      return `<span class="ci"><b>${esc(pl.players[pid].name)}</b> <span class="dim">ahead on</span> <b>${n} of ${mine.length}</b> <span class="dim">skills</span></span>`; }).join('')}</div>
+    <div class="chart" id="cmpw"></div>
     <p class="fpl">${ids.map((pid, k) => `<span><i style="background:${colors[k]}"></i><b>${esc(pl.players[pid].name)}</b></span>`).join('')}</p>
     <p class="note">Each spoke is the player's season percentile for that skill among qualified players (see each player's page for what goes into it). Further out is better.</p></section>` : ''}
   ${cats.length ? cats.map(table).join('') : '<p class="note">These two players have no stat category in common.</p>'}` : '<p class="note" style="margin-top:20px">Pick two players to compare.</p>'}`;
@@ -86,6 +90,9 @@ export async function compare(ctx, season, a, b) {
     if (profs.length === 2) liveChart(document.getElementById('cmpw'), (el, w) => drawRadar(el, Math.min(w, 460), {
       axes: profs[0].wheel.map(x => x.name), groups: profs[0].groups,
       series: profs.map((P, k) => ({ name: pl.players[ids[k]].name, color: colors[k], values: P.wheel.map(x => x.p) })) }));
+    const av = s => { const v = Object.values(s.pts).filter(x => x != null); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; };
+    const cs = document.getElementById('cmpsum');
+    if (cs) cs.innerHTML = series.map(s => `<b>${esc(s.name)}</b> ${fmt(av(s), 'signed1')}`).join(' <span class="dim">vs</span> ') + ` <span class="dim">per game, ${esc(nba ? S.compare.col || 'GameSc' : 'EPA')}</span>`;
     liveChart(document.getElementById('cmpc'), (el, w) => drawLines(el, w, series, nba ? { unit: S.compare.col || 'GameSc', x: 'Game' } : { unit: 'EPA', x: 'Wk' }));
   }
 }

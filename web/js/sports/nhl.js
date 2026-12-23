@@ -12,6 +12,7 @@ export default {
   upsetNeed: 'a hot goalie',
   lineupNote: ' It does not know who is in goal or who is injured.',
   rateText: 'Expected goals per game',
+  form: { label: 'xG%', fmt: 'pct1', mid: 0.5, span: 0.08, about: 'share of expected goals, all situations' },
   rosterNote: 'Season totals with this team; TOI, xGameSc and GameSc are per game.',
   seasonRow: 'Season',
   playerLogNote: 'Shading needs 8 minutes in the game for skaters (3 at 5-on-5 for the on-ice columns) and 40 for goalies. The season row is not shaded.',

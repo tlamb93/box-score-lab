@@ -5,6 +5,7 @@ export default {
   periodName: 'Week',
   daily: true, // scoreboard goes one day at a time
   rateText: 'Points per 100 possessions',
+  form: { label: 'Net Rtg', fmt: 'signed1', mid: 0, span: 10, about: 'points scored minus allowed per 100 possessions' },
   rosterNote: 'Per-game averages with this team; shooting percentages from season totals.',
   seasonRow: 'Per game',
   playerLogNote: 'Shading needs 12 minutes in the game (and 5 FGA, 3 3PA or 3 FTA for shooting percentages). The per-game row is not shaded; its percentages come from season totals.',

@@ -83,3 +83,40 @@ def season_to_date_rank(values, weeks, higher_is_better=True):
             if not math.isnan(values[i]):
                 ranks[i] = int(len(pool) - np.searchsorted(pool, sgn * values[i], side="right") + 1)
     return ranks, sizes
+
+
+FORM_SPANS = (5, 10, 15)
+
+
+def recent_form(tg, team_col, day_col, won, lost, f, a, otl=None, poss=None, spans=FORM_SPANS):
+    """Each team's form entering a day: for the last n games played before it,
+    the record and a rate. With poss, the rate is net rating (100 x (f - a) /
+    poss); otherwise it is the share f / (f + a), e.g. xG%. Returns a function
+    form(team, day) -> {"5": {"n", "w", "l", ["otl"], "v"}, ...} or None."""
+    by = {}
+    cols = [day_col, won, lost, f, a] + ([otl] if otl else []) + ([poss] if poss else [])
+    for t, sub in tg.sort_values(day_col).groupby(team_col):
+        by[t] = sub[cols].to_numpy(dtype=float)
+
+    def form(team, day):
+        arr = by.get(team)
+        if arr is None:
+            return None
+        arr = arr[arr[:, 0] < day]
+        if not len(arr):
+            return None
+        out = {}
+        for n in spans:
+            x = arr[-n:]
+            F, A = x[:, 3].sum(), x[:, 4].sum()
+            r = {"n": int(len(x)), "w": int(x[:, 1].sum()), "l": int(x[:, 2].sum())}
+            if otl:
+                r["otl"] = int(x[:, 5].sum())
+            if poss:
+                P = x[:, -1].sum()
+                r["v"] = round(100 * (F - A) / P, 1) if P else None
+            else:
+                r["v"] = round(F / (F + A), 4) if F + A else None
+            out[str(n)] = r
+        return out
+    return form

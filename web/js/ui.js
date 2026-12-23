@@ -1,4 +1,5 @@
 import { esc, chip, fmt, ord } from './format.js';
+import { collapsibles } from './collapse.js';
 
 export const state = { pct: false, neutral: false };
 try {
@@ -440,7 +441,7 @@ export function stickyHeads(root) {
 
 /* ---------- tidy: run after every page renders ----------
    Long explanatory notes fold behind "How to read this". */
-export function tidy(root) {
+export function tidy(root, view) {
   root.querySelectorAll('.card > p.note, #body > p.note').forEach(n => {
     if (n.closest('details') || n.textContent.length < 170 || n.classList.contains('warn')) return;
     const d = document.createElement('details');
@@ -450,6 +451,7 @@ export function tidy(root) {
     d.append(n);
   });
   stickyHeads(root);
+  collapsibles(root, view);
   const st = document.querySelector('.jump.sticky');
   document.documentElement.style.setProperty('--jh', st ? st.offsetHeight + 'px' : '0px');
   scrollSpy(st);
@@ -503,3 +505,24 @@ document.addEventListener('touchend', e => {
     location.hash = to.getAttribute('href');
   }
 }, { passive: true });
+
+/* ---------- recent form strip in the game header: record and a rate over the last 5/10/15 ---------- */
+export function formStrip(F, teams, T, S, title) {
+  const C = S.form;
+  if (!C || !F || !teams.every(t => F[t])) return '';
+  const spans = Object.keys(F[teams[0]]);
+  const rec = r => [r.w, r.l].concat(r.otl != null ? [r.otl] : []).join('-');
+  const val = r => {
+    if (r.v == null) return '<span class="fv">–</span>';
+    const t = Math.max(-1, Math.min(1, (r.v - C.mid) / C.span));
+    return `<span class="fv ${t >= 0 ? 'hi' : 'lo'}" style="--t:${Math.abs(t).toFixed(2)}">${esc(fmt(r.v, C.fmt))}</span>`;
+  };
+  return `<div class="fstrip" role="table" aria-label="${esc(title)}">
+    <div class="fh" role="row"><span role="columnheader">${esc(title)}</span>${spans.map(n => `<span role="columnheader">Last ${n}</span>`).join('')}</div>
+    ${teams.map(t => `<div role="row"><span class="ft" role="rowheader">${badge(t, T, 'sm')}<b>${esc(t)}</b></span>${spans.map(n => {
+      const r = F[t][n];
+      return `<span role="cell">${r ? `<span class="fr">${rec(r)}${r.n < +n ? `<small> (${r.n})</small>` : ''}</span>${val(r)}` : '–'}</span>`;
+    }).join('')}</div>`).join('')}
+    <p class="fnote">Record${S.id === 'nhl' ? ' (W-L-OT)' : ''} and ${esc(C.label)}, ${esc(C.about)}.</p>
+  </div>`;
+}
