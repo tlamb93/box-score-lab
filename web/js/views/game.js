@@ -18,7 +18,7 @@ export async function game(ctx, id) {
   const V = g.variants[state.neutral && nOK ? 'neutral' : 'all'];
   const neutral = state.neutral && nOK;
   document.title = `${a} ${as}, ${h} ${hs} · ${g.week_label} · Box Score Lab`;
-  const side = t => `<a class="side" href="${H.team(sport, season, t)}">${badge(t, T, 'lg')}<span class="city">${esc(T[t]?.city)}</span><span class="tn">${esc(T[t]?.name ?? t)}</span>${standLine(t, T)}</a>`;
+  const side = t => `<a class="side" href="${H.team(sport, season, t)}">${badge(t, T, 'lg')}<span class="city">${esc(T[t]?.city)}</span><span class="tn">${esc(T[t]?.name ?? t)}</span>${standLine(t, T, g.standings)}</a>`;
   const date = new Date(g.date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   const P = pid => H.player(sport, season, pid);
   const nm = t => T[t]?.name ?? t;

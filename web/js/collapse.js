@@ -9,7 +9,7 @@
 import { esc } from './format.js';
 
 const VIEWS = new Set(['game', 'preview', 'team', 'player', 'leaders', 'compare']);
-const KEY = 'bsl-shut';
+const KEY = 'bsl-fold';  // new key: sections now start folded
 let shut = {};
 try { shut = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(shut)); } catch {} };
@@ -141,10 +141,10 @@ export function collapsibles(root, view) {
     btn.setAttribute('aria-label', `Show or hide ${txt(h2)}`);
     h2.classList.add('ch');
     h2.append(btn);
-    const flip = () => { const c = !sec.classList.contains('shut'); set(sec, c); if (c) shut[key] = 1; else delete shut[key]; save(); allLabel(); };
+    const flip = () => { const c = !sec.classList.contains('shut'); set(sec, c); shut[key] = c ? 1 : 0; save(); allLabel(); };
     h2.addEventListener('click', e => { if (!e.target.closest('a')) flip(); });
     sum.addEventListener('click', e => { if (!e.target.closest('a')) flip(); });
-    set(sec, !!shut[key]);
+    set(sec, key in shut ? !!shut[key] : true);  // folded until the reader opens it
   });
   // fold / open everything
   if (cards.length >= 2 && !root.querySelector('.callbtn')) {
@@ -154,7 +154,7 @@ export function collapsibles(root, view) {
     b.addEventListener('click', () => {
       const all = [...root.querySelectorAll('section.card[data-ck]')];
       const close = all.some(s => !s.classList.contains('shut'));
-      all.forEach(s => { set(s, close); if (close) shut[s.dataset.ck] = 1; else delete shut[s.dataset.ck]; });
+      all.forEach(s => { set(s, close); shut[s.dataset.ck] = close ? 1 : 0; });
       save(); allLabel();
     });
     const nav = root.querySelector('.jump.sticky');
@@ -174,5 +174,5 @@ function allLabel() {
 document.addEventListener('click', e => {
   const l = e.target.closest('[data-j]');
   const s = l && document.getElementById(l.getAttribute('href').slice(1));
-  if (s?.classList.contains('shut')) { set(s, false); delete shut[s.dataset.ck]; save(); allLabel(); }
+  if (s?.classList.contains('shut')) { set(s, false); shut[s.dataset.ck] = 0; save(); allLabel(); }
 }, true);

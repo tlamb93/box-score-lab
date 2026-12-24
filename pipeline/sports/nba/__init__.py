@@ -181,6 +181,14 @@ def build(season, out_dir, cache_dir, refresh=False):
     tg["_w"] = (tg["pts"] > tg["o_pts"]).astype(int)
     tg["_l"] = (tg["pts"] < tg["o_pts"]).astype(int)
     form = recent_form(tg, "team", "day", "_w", "_l", "pts", "o_pts", poss="poss")
+    # standings as they stood after each day, for the game pages
+    st_rows = [{"team": r["team"], "win": r["pts"] > r["o_pts"], "diff": r["pts"] - r["o_pts"], "day": r["day"]}
+               for _, r in tg[tg["game_id"].map(lambda g: stype.get(g, 2) == 2)].iterrows()]
+    st_day = {}
+    def stand_on(dy):
+        if dy not in st_day:
+            st_day[dy] = nba_standings([r for r in st_rows if r["day"] <= dy])
+        return st_day[dy]
 
     notable = _notable(tg, pg, weeks_arr, day_label)
     pbp_by = dict(tuple(pbp.groupby("gid")))
@@ -222,6 +230,7 @@ def build(season, out_dir, cache_dir, refresh=False):
             "luck": _luck(tg, idx, teams, luck_sd, lg, ft_season),
             "notable": notable.get(gid, []),
             "form": {t: form(t, dy) for t in teams},
+            "standings": {t: stand_on(dy).get(t) for t in teams},
         }
         if dy not in fp_day:
             fp_day[dy] = st.season(tg[tg["day"] <= dy])

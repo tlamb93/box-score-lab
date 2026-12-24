@@ -528,10 +528,10 @@ export function formStrip(F, teams, T, S, title) {
 }
 
 /* ---------- record, points and today's playoff seed under a team in a game header ---------- */
-export function standLine(t, T) {
-  const s = T?.[t]?.st;
+export function standLine(t, T, at) {
+  const s = at ? at[t] : T?.[t]?.st;
   if (!s) return '';
   const rec = [s.w, s.l].concat(s.otl != null ? [s.otl] : []).join('-') + (s.pts != null ? ` · ${s.pts} pts` : '');
   const n = s.rank, o = n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-  return `<span class="srec">${esc(rec)}</span><span class="seed ${s.in ? 'in' : 'out'}" title="Where they would be seeded if the playoffs started today"><b>${o} in the ${esc(s.conf)}</b><span>${esc(s.spot)}</span></span>`;
+  return `<span class="srec">${esc(rec)}</span><span class="seed ${s.in ? 'in' : 'out'}" title="Where they would be seeded if the playoffs started today"><b>${o} in ${esc(s.conf)}</b><span>${esc(s.spot)}</span></span>`;
 }

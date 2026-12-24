@@ -141,6 +141,14 @@ def build(season, out_dir, cache_dir, refresh=False):
     tg["_l"] = ((tg["score"] < tg["o_score"]) & ~tg["ot"]).astype(int)
     tg["_otl"] = ((tg["score"] < tg["o_score"]) & tg["ot"]).astype(int)
     form = recent_form(tg, "team", "day", "_w", "_l", "xgf", "o_xgf", otl="_otl")
+    # standings as they stood after each day, for the game pages
+    st_rows = [{"team": r["team"], "win": r["score"] > r["o_score"], "ot": bool(r["ot"]), "so": bool(r["so"]), "day": r["day"]}
+               for _, r in tg[~tg["gid"].map(playoff)].iterrows()]
+    st_day = {}
+    def stand_on(dy):
+        if dy not in st_day:
+            st_day[dy] = nhl_standings([r for r in st_rows if r["day"] <= dy])
+        return st_day[dy]
 
     sk = st.skater_games(p[p["gid"].isin(played)], pb, names, tg)
     sk = sk[sk["game_id"].isin(played)].reset_index(drop=True)
@@ -208,6 +216,7 @@ def build(season, out_dir, cache_dir, refresh=False):
             "luck": _luck(tg, idx, teams, gl_by.get(gid)),
             "notable": notable.get(gid, []),
             "form": {t: form(t, dy) for t in teams},
+            "standings": {t: stand_on(dy).get(t) for t in teams},
         }
         if dy not in fp_day:
             fp_day[dy] = st.season(tg[tg["day"] <= dy])

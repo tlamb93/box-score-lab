@@ -592,5 +592,5 @@ body.srch-open{overflow:hidden}
 .side .srec{display:block;font-weight:700;font-size:13.5px;color:#fff;margin-top:3px;font-variant-numeric:tabular-nums}
 .side .seed{display:inline-block;margin-top:4px;font-size:11.5px;line-height:1.3;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.14);color:#e6ecf5;max-width:100%}
 .side .seed.in{background:rgba(22,163,74,.55);color:#fff}
-.side .seed b,.side .seed>span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side .seed b,.side .seed>span{display:block}
 .side .seed b{font-weight:700}
