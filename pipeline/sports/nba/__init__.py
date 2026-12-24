@@ -732,14 +732,18 @@ def _season_row(sub):
             "orb": tot["orb"] / n, "drb": tot["drb"] / n, "trb": tot["trb"] / n, "ast": tot["ast"] / n, "blk": tot["blk"] / n, "stl": tot["stl"] / n,
             "tov": tot["tov"] / n, "orb_pct": wavg("orb_pct"), "drb_pct": wavg("drb_pct"), "ast_pct": wavg("ast_pct"),
             "blk_pct": wavg("blk_pct"), "tov_pct": tot["tov"] / (tot["fga"] + 0.44 * tot["fta"] + tot["tov"]) if tot["fga"] + tot["fta"] + tot["tov"] else None,
-            "gmsc": sub["gmsc"].mean(), "carry": sub["carry"].mean(), "usg": wavg("usg")}
+            "gmsc": sub["gmsc"].mean(), "carry": sub["carry"].mean(), "usg": wavg("usg"),
+            # Oliver ratings over the season: points produced per 100 possessions used,
+            # and the minutes-weighted defensive rating
+            "ortg_p": 100 * sub["pprod"].sum() / sub["poss_used"].sum() if sub["poss_used"].sum() else None,
+            "drtg_p": wavg("drtg_p")}
     return vals, tot, n
 
 
 AVG_FMT = {"int": "num1"}
 
 # Season profile: extra stats beyond the box score (key, label, fmt, direction)
-PROFILE_EXTRA = [("ortg", "ORtg", "num1", 1), ("drtg", "DRtg", "num1", -1), ("ast_tov", "AST/TOV", "num2", 1),
+PROFILE_EXTRA = [("ast_tov", "AST/TOV", "num2", 1),
                  ("pts36", "PTS per 36", "num1", 1), ("trb36", "TREB per 36", "num1", 1), ("ast36", "AST per 36", "num1", 1),
                  ("stl36", "STL per 36", "num1", 1), ("blk36", "BLK per 36", "num1", 1),
                  ("fta_rate", "FTA per FGA", "pct1", 1), ("fg3a_rate", "3PA rate", "pct1", 0)]
@@ -747,12 +751,12 @@ PROFILE_EXTRA = [("ortg", "ORtg", "num1", 1), ("drtg", "DRtg", "num1", -1), ("as
 # its parts' percentiles, re-ranked among qualified players.
 WHEEL = [
     ("Scoring", [("pts", 1), ("pts36", 1)], "How many points: per game and per 36 minutes."),
-    ("Efficiency", [("ts", 1), ("efg", 1), ("ortg", 1)], "Points per shot and per possession used: TS%, eFG% and offensive rating."),
+    ("Efficiency", [("ts", 1), ("efg", 1), ("ortg_p", 1)], "Points per shot and per possession used: TS%, eFG% and offensive rating."),
     ("Shooting", [("fg3m", 1), ("fg3_pct", 1), ("ft_pct", 1)], "Shot-making touch: threes made, 3P% and FT%."),
     ("Creation", [("usg", 1), ("ast_pct", 1), ("fta_rate", 1)], "Making things happen: usage, the share of teammates' baskets assisted and getting to the line."),
     ("Teamwork", [("ast36", 1), ("ast_tov", 1), ("tov_pct", -1)], "Sharing and caring for the ball: assists per 36, assist-to-turnover ratio and turnover rate."),
     ("Rebounding", [("orb_pct", 1), ("drb_pct", 1), ("trb36", 1)], "Share of available offensive and defensive rebounds, and rebounds per 36."),
-    ("Defense", [("stl36", 1), ("blk_pct", 1), ("drtg", -1)], "Steals per 36, block rate and individual defensive rating."),
+    ("Defense", [("stl36", 1), ("blk_pct", 1), ("drtg_p", -1)], "Steals per 36, block rate and individual defensive rating."),
     ("Impact", [("gmsc", 1), ("net", 1)], "Overall production: Game Score and individual offensive minus defensive rating."),
 ]
 WHEEL_GROUPS = [("Offense", "#d97706", [0, 1, 2, 3]), ("Teamwork", "#2563eb", [4]), ("Glass & defense", "#059669", [5, 6]),
@@ -824,7 +828,7 @@ def _profiles(pg):
     for pid in P.index:
         r = P.loc[pid]
         out[pid] = {
-            "q": bool(qual[pid]), "n": int(r["n"]), "pool": int(len(Q)), "need": f"{need_g} games, 15 minutes per game",
+            "q": bool(qual[pid]), "n": int(r["n"]), "split": len(st.BOX), "pool": int(len(Q)), "need": f"{need_g} games, 15 minutes per game",
             "stats": [{"label": l, "fmt": f, "v": _num(r[k]), "p": PCT[k][pid], **({"vol": True} if d == 0 else {})} for k, l, f, d in stats],
             "wheel": [{"name": name, "p": wheel_p[name][pid], "about": about} for name, _, about in WHEEL],
             "groups": [{"name": g, "color": c, "spokes": s} for g, c, s in WHEEL_GROUPS],
@@ -868,21 +872,26 @@ def _players(base, pg, PP, tg, gid_of, box_cols):
                       "fg3m": agg["fg3m"].sum(), "fg3a": agg["fg3a"].sum()})
     L["ts"] = L["ptot"] / (2 * (L["fga"] + 0.44 * L["fta"]))
     L["fg3_pct"] = L["fg3m"] / L["fg3a"]
+    L["ortg_p"] = 100 * agg["pprod"].sum() / agg["poss_used"].sum()
+    L["drtg_p"] = (pg["drtg_p"].fillna(0) * pg["mp"]).groupby(pg["pid"]).sum() / agg["mp"].sum()
+    L["usg_w"] = agg["usg"].mean()
     w = pg.assign(_w=pg["mp"])
     for k in ("ast_pct", "orb_pct", "drb_pct", "blk_pct", "usg"):
         L[k] = (w[k].fillna(0) * w["_w"]).groupby(w["pid"]).sum() / w.groupby("pid")["_w"].sum()
     L["team"] = last_team
     need_g = max(1, int(0.35 * L["n"].max()))
     q = L[(L["n"] >= need_g) & (L["mp"] >= 15)]
-    def lst(key, label, fmt, extra=None, min_txt=None):
+    def lst(key, label, fmt, extra=None, min_txt=None, low=False):
         d = q if extra is None else q[extra(q)]
-        top = d.dropna(subset=[key]).nlargest(20, key)
+        top = d.dropna(subset=[key]).nsmallest(20, key) if low else d.dropna(subset=[key]).nlargest(20, key)
         return {"label": label, "fmt": fmt, "min": min_txt or f"{need_g} games, 15 minutes per game",
                 "rows": [{"pid": p, "name": index[p]["name"], "team": r["team"], "v": r[key], "n": int(r["n"])} for p, r in top.iterrows()]}
     shooters = lambda d: d["fga"] >= 8 * d["n"]
     leaders = {
         "Scoring": [lst("pts", "Points per game", "num1"), lst("ts", "True shooting %", "pct1", shooters, f"{need_g} games, 8 FGA per game"),
                     lst("fg3_pct", "3P%", "pct1", lambda d: d["fg3a"] >= 3 * d["n"], f"{need_g} games, 3 3PA per game")],
+        "Efficiency": [lst("ortg_p", "Offensive rating", "num1", lambda d: d["usg_w"] >= 0.18, f"{need_g} games, 18% usage"),
+                       lst("drtg_p", "Defensive rating", "num1", lambda d: d["mp"] >= 24, f"{need_g} games, 24 minutes per game · lower is better", low=True)],
         "Impact": [lst("gmsc", "Game Score per game", "num1"), lst("carry", "Carry per game", "signed1"), lst("usg", "Usage rate", "pct1")],
         "Playmaking": [lst("ast", "Assists per game", "num1"), lst("ast_pct", "Assist %", "pct1")],
         "Rebounding": [lst("trb", "Rebounds per game", "num1"), lst("orb_pct", "Offensive rebound %", "pct1"),

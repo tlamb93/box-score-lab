@@ -191,6 +191,7 @@ def _ratings(d, tm, team_mp):
 BOX = [
     ("mp", "MIN", "int", 0, None), ("gmsc", "GameSc", "num1", 1, None), ("carry", "Carry", "signed1", 1, None),
     ("usg", "USG%", "pct1", 0, None), ("efg", "eFG%", "pct1", 1, ("fga", 5)), ("ts", "TS%", "pct1", 1, ("fga", 5)),
+    ("ortg_p", "ORtg", "num1", 1, ("poss_used", 5)), ("drtg_p", "DRtg", "num1", -1, None),
     ("pts", "PTS", "int", 1, None),
     ("trb", "TREB", "int", 1, None), ("ast", "AST", "int", 1, None),
     ("blk", "BLK", "int", 1, None), ("stl", "STL", "int", 1, None),

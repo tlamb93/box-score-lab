@@ -70,6 +70,8 @@ export const GLOSSARY = {
   'Steals': 'Steals.', 'Blocks': 'Blocks.',
   'MIN': 'Minutes played.', 'PTS': 'Points.', 'FGM': 'Field goals made.', 'FGA': 'Field goal attempts. Not shaded.',
   '3PM': 'Three-pointers made.', '3PA': 'Three-point attempts. Not shaded.', 'FTM': 'Free throws made.', 'FTA': 'Free throw attempts.',
+  ORtg: "Offensive rating: points the player produced per 100 possessions they used (Dean Oliver's individual formula, as Basketball-Reference uses it). Shaded with 5+ possessions used.",
+  DRtg: "Defensive rating: points allowed per 100 possessions while on the floor, estimated from stops (steals, blocks, defensive rebounds, forced misses) and the team's defense. Lower is better.",
   'TS%': 'True shooting percentage: points / (2 × (FGA + 0.44 × FTA)). Scoring efficiency including threes and free throws.',
   'OREB': 'Offensive rebounds.', 'DREB': 'Defensive rebounds.', 'TREB': 'Total rebounds.', 'AST': 'Assists.', 'BLK': 'Blocks.',
   'TOV': 'Turnovers. Lower is better.',
