@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 import predict
-from common import recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
+from common import nhl_standings, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from ..nba.story import cap, ordinal
 from . import data as D, flow, scout, stats as st
 from .teams import TEAMS
@@ -246,6 +246,12 @@ def build(season, out_dir, cache_dir, refresh=False):
             if pr:
                 g["proj"] = {"a": pr["a"], "h": pr["h"], "wp_h": pr["wp_h"]}
     dl = _day_leaders(sk, gl, gid_of)
+    reg = set(sched.loc[sched["game_type"] == "R", "gid"])
+    stand = nhl_standings([{"team": r["team"], "win": r["score"] > r["o_score"], "ot": bool(r["ot"]), "so": bool(r["so"])}
+                           for _, r in tg[tg["gid"].isin(reg)].iterrows()])
+    for t_, s_ in stand.items():
+        if t_ in T:
+            T[t_]["st"] = s_
     write_json(os.path.join(base, "index.json"), {
         "sport": "nhl", "season": season, "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "current_day": _current_day(days), "teams": T, "has_teams": True, "bundled": True,

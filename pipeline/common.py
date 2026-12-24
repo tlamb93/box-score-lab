@@ -120,3 +120,91 @@ def recent_form(tg, team_col, day_col, won, lost, f, a, otl=None, poss=None, spa
             out[str(n)] = r
         return out
     return form
+
+
+# ---- standings: where each team would be seeded if the playoffs started today ----
+NHL_DIVS = {
+    "Atlantic": ("East", ["BOS", "BUF", "DET", "FLA", "MTL", "OTT", "TBL", "TOR"]),
+    "Metropolitan": ("East", ["CAR", "CBJ", "NJD", "NYI", "NYR", "PHI", "PIT", "WSH"]),
+    "Central": ("West", ["CHI", "COL", "DAL", "MIN", "NSH", "STL", "UTA", "WPG"]),
+    "Pacific": ("West", ["ANA", "CGY", "EDM", "LAK", "SEA", "SJS", "VAN", "VGK"]),
+}
+NBA_CONF = {
+    "East": ["ATL", "BKN", "BOS", "CHA", "CHI", "CLE", "DET", "IND", "MIA", "MIL", "NY", "ORL", "PHI", "TOR", "WSH"],
+    "West": ["DAL", "DEN", "GS", "HOU", "LAC", "LAL", "MEM", "MIN", "NO", "OKC", "PHX", "POR", "SA", "SAC", "UTAH"],
+}
+_ORD = lambda n: f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def nhl_standings(rows):
+    """rows: one per team-game with team, win, ot (went past regulation), so (shootout).
+    Ranks by points, then points %, regulation wins, regulation + overtime wins, wins.
+    Playoffs: the top three in each division, then two wild cards per conference."""
+    rec = {}
+    for r in rows:
+        x = rec.setdefault(r["team"], {"gp": 0, "w": 0, "l": 0, "otl": 0, "rw": 0, "row": 0})
+        x["gp"] += 1
+        if r["win"]:
+            x["w"] += 1
+            x["rw"] += not r["ot"]
+            x["row"] += not r["so"]
+        elif r["ot"]:
+            x["otl"] += 1
+        else:
+            x["l"] += 1
+    for x in rec.values():
+        x["pts"] = 2 * x["w"] + x["otl"]
+    key = lambda t: (-rec[t]["pts"], -rec[t]["pts"] / max(1, 2 * rec[t]["gp"]), -rec[t]["rw"], -rec[t]["row"], -rec[t]["w"], t)
+    out = {}
+    for conf in ("East", "West"):
+        divs = {d: sorted([t for t in ts if t in rec], key=key) for d, (c, ts) in NHL_DIVS.items() if c == conf}
+        order = sorted([t for d in divs.values() for t in d], key=key)
+        top3 = {t: (d, i + 1) for d, ts in divs.items() for i, t in enumerate(ts[:3])}
+        wc = [t for t in order if t not in top3]
+        for t in order:
+            d = next(d for d, ts in divs.items() if t in ts)
+            x = rec[t]
+            s = {"conf": conf, "div": d, "rank": order.index(t) + 1, "of": len(order), "w": x["w"], "l": x["l"], "otl": x["otl"], "pts": x["pts"], "gp": x["gp"]}
+            if t in top3:
+                s["spot"] = f"{d} {top3[t][1]}"
+                s["in"] = True
+            elif wc.index(t) < 2:
+                s["spot"] = f"Wild card {wc.index(t) + 1}"
+                s["in"] = True
+            else:
+                gap = rec[wc[1]]["pts"] - x["pts"] if len(wc) > 1 else 0
+                s["spot"] = f"{gap} pt{'s' if gap != 1 else ''} out of a wild card" if gap > 0 else "Out on tiebreakers"
+                s["in"] = False
+            s["text"] = f"{_ORD(s['rank'])} in the {conf} · {s['spot']}"
+            out[t] = s
+    return out
+
+
+def nba_standings(rows):
+    """rows: team, win, diff (points scored minus allowed). Seeds by win %, then point
+    differential (the league's own tiebreakers start with head-to-head, not modelled here).
+    1-6 make the playoffs, 7-10 the play-in."""
+    rec = {}
+    for r in rows:
+        x = rec.setdefault(r["team"], {"w": 0, "l": 0, "diff": 0})
+        x["w" if r["win"] else "l"] += 1
+        x["diff"] += r["diff"]
+    key = lambda t: (-rec[t]["w"] / max(1, rec[t]["w"] + rec[t]["l"]), -rec[t]["diff"], t)
+    out = {}
+    for conf, ts in NBA_CONF.items():
+        order = sorted([t for t in ts if t in rec], key=key)
+        gb = lambda a, b: ((rec[b]["w"] - rec[a]["w"]) + (rec[a]["l"] - rec[b]["l"])) / 2
+        for i, t in enumerate(order):
+            n = i + 1
+            x = rec[t]
+            s = {"conf": conf, "rank": n, "of": len(order), "w": x["w"], "l": x["l"]}
+            if n <= 6:
+                s["spot"], s["in"] = "Playoffs", True
+            elif n <= 10:
+                s["spot"], s["in"] = "Play-in", True
+            else:
+                g = gb(t, order[9]) if len(order) >= 10 else 0
+                s["spot"], s["in"] = (f"{g:g} GB of the play-in" if g > 0 else "Out on tiebreakers"), False
+            s["text"] = f"{_ORD(n)} in the {conf} · {s['spot']}"
+            out[t] = s
+    return out

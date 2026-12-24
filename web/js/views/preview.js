@@ -1,5 +1,5 @@
 import { esc, fmt, chip } from '../format.js';
-import { pairTeams, get, teamLogs, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, formStrip } from '../ui.js';
+import { pairTeams, get, teamLogs, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, formStrip, standLine } from '../ui.js';
 import { line } from './board.js';
 import { pills, res } from '../collapse.js';
 
@@ -55,7 +55,7 @@ export async function preview(ctx, id) {
   <section class="gh">
     ${crumbs([[ctx.S.name, H.board(sport, season)], [wk.short || wk.label, H.board(sport, season, wk.date || wk.week)], ['Preview']])}
     <div class="score">${[a, '@', h].map(t => t === '@' ? `<div class="pts"><small>${esc(when.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}<br>${g.time ? esc(when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })) : ''}</small></div>`
-      : `<a class="side" href="${H.team(sport, season, t)}">${badge(t, T, 'lg')}<span class="city">${esc(T[t]?.city)}</span><span class="tn">${esc(T[t]?.name)}</span><span class="city">${esc(data.teams[t]?.record || '')}</span></a>`).join('')}</div>
+      : `<a class="side" href="${H.team(sport, season, t)}">${badge(t, T, 'lg')}<span class="city">${esc(T[t]?.city)}</span><span class="tn">${esc(T[t]?.name)}</span>${standLine(t, T) || `<span class="city">${esc(data.teams[t]?.record || '')}</span>`}</a>`).join('')}</div>
     <p class="sub">Preview${g.venue ? ' · ' + esc(g.venue) : ''}${line(g) ? ' · ' + esc(line(g)) : ''}</p>
     ${formStrip(pvs[id]?.form, [a, h], T, S, 'Recent form')}
   </section>
