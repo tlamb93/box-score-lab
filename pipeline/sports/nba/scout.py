@@ -6,7 +6,8 @@ import zlib
 import numpy as np
 import pandas as pd
 
-from .story import cap, ordinal, pc
+from prose import Beat, Voice, bestworst, names as fillers, preview_text, rank_p, stat, weave
+from .story import ordinal, pc
 
 # (key, label, direction) for each fingerprint spoke, clockwise from the top.
 # Four groups of three, and spoke i of the defense is the answer to spoke i of
@@ -98,106 +99,127 @@ def strengths_weaknesses(S, R, t, n=5):
     return f(good), f(bad)
 
 
-def offense_identity(S, R, t, name):
-    r = S.loc[t]
-    rk = lambda k: R[k][t]
-    s = []
-    N = len(S)
-    o = rk("ortg")
-    lead = ("one of the league's best offenses" if o <= 5 else "a good offense" if o <= 12 else "a middle-of-the-pack offense" if o <= 20
-            else "a below-average offense" if o <= 26 else "one of the league's worst offenses")
-    s.append(f"{cap(name)} are {lead} ({ordinal(o)} at {r['ortg']:.1f} points per 100 possessions).")
-    # style: pace and shot profile
-    pace = rk("pace")
-    style = []
-    if pace <= 6:
-        style.append(f"they play fast ({ordinal(pace)} in pace)")
-    elif pace >= N - 5:
-        style.append(f"they grind it out ({ordinal(pace)} in pace)")
-    v3 = rk("fg3_rate")
-    if v3 <= 6:
-        style.append(f"they live behind the arc ({pc(r['fg3_rate'])} of shots are threes, {ordinal(v3)})")
-    elif v3 >= N - 5:
-        style.append(f"they take fewer threes than almost anyone ({ordinal(v3)} in three-point rate) and attack inside")
-    if style:
-        s.append(f"Stylistically, {' and '.join(style)}.")
-    # how they score
-    shoot, tov, orb, ftr = rk("efg"), rk("tov_pct"), rk("orb_pct"), rk("ftr")
-    best = min([("efg", shoot), ("tov_pct", tov), ("orb_pct", orb), ("ftr", ftr)], key=lambda x: x[1])
-    worst = max([("efg", shoot), ("tov_pct", tov), ("orb_pct", orb), ("ftr", ftr)], key=lambda x: x[1])
-    good_txt = {"efg": f"shot-making ({ordinal(shoot)} in effective field goal percentage)",
-                "tov_pct": f"taking care of the ball ({ordinal(tov)} in turnover rate)",
-                "orb_pct": f"crashing the offensive glass ({ordinal(orb)} in offensive rebound rate)",
-                "ftr": f"getting to the line ({ordinal(ftr)} in free throw rate)"}
-    bad_txt = {"efg": f"they don't shoot it well ({ordinal(shoot)} in eFG%)",
-               "tov_pct": f"they're careless with the ball ({ordinal(tov)} in turnover rate)",
-               "orb_pct": f"they rarely get second chances ({ordinal(orb)} in offensive rebounding)",
-               "ftr": f"they rarely get to the line ({ordinal(ftr)} in free throw rate)"}
-    if best[1] <= 10:
-        s.append(f"The offense is built on {good_txt[best[0]]}.")
-    if worst[1] >= N - 7:
-        s.append(f"The weak spot: {bad_txt[worst[0]]}.")
-    if rk("ast_rate") <= 5:
-        s.append(f"The ball moves, too: {pc(r['ast_rate'])} of their baskets are assisted.")
-    elif rk("ast_rate") >= N - 4:
-        s.append("It's an isolation-heavy attack, among the league's lowest in assisted baskets.")
-    return " ".join(s)
+def _band(r, cuts=(5, 12, 20, 26)):
+    return next((i for i, c in enumerate(cuts) if r <= c), len(cuts))
 
 
-def defense_identity(S, R, t, name):
-    r = S.loc[t]
+LABEL = {"ortg": ("ORtg", "num1"), "drtg": ("DRtg", "num1"), "pace": ("Pace", "num1"), "efg": ("eFG%", "pct1"), "fg3_pct": ("3P%", "pct1"), "fg2_pct": ("2P%", "pct1"),
+         "ftr": ("FT rate", "pct1"), "tov_pct": ("TOV%", "pct1"), "orb_pct": ("OREB%", "pct1"), "ast_rate": ("Assisted FG", "pct1"), "fg3_rate": ("3PA rate", "pct1"),
+         "paint_100": ("Paint pts/100", "num1"), "fb_100": ("Fast-break/100", "num1"), "o_efg": ("Opp. eFG%", "pct1"), "o_fg3_pct": ("Opp. 3P%", "pct1"),
+         "o_fg2_pct": ("Opp. 2P%", "pct1"), "o_tov_pct": ("TOV% forced", "pct1"), "drb_pct": ("DREB%", "pct1"), "o_ftr": ("Opp. FT rate", "pct1"), "o_fb_100": ("Opp. fast-break/100", "num1"),
+         "o_paint_100": ("Opp. paint/100", "num1")}
+
+
+def _stat(S, R, k, t, team=None):
+    lab, f = LABEL[k]
+    shade = k not in ("pace", "fg3_rate")
+    return stat(lab, float(S.at[t, k]), f, rank_p(R[k][t], len(S)) if shade else None, R[k][t], team)
+
+
+def offense_identity(S, R, t, name, v):
     rk = lambda k: R[k][t]
-    s = []
+    st = lambda *ks: [_stat(S, R, k, t) for k in ks]
     N = len(S)
-    d = rk("drtg")
-    lead = ("an elite defense" if d <= 5 else "a good defense" if d <= 12 else "an average defense" if d <= 20
-            else "a leaky defense" if d <= 26 else "one of the league's worst defenses")
-    s.append(f"On the other end they're {lead} ({ordinal(d)}, {r['drtg']:.1f} allowed per 100).")
+    o = _band(rk("ortg"))
+    lead = [["{T} score as well as anyone in the league", "{T} have one of the league's best offenses", "{Ts} offense can win them games on its own", "Few teams put up points like {T}"],
+            ["{T} have a good offense", "{Ts} offense is comfortably better than most", "Scoring hasn't been much of a problem for {T}", "{T} can score with most teams"],
+            ["{T} are a middle-of-the-road offense", "{Ts} offense sits right in the middle of the league", "{Ts} offense is neither a strength nor a liability", "{T} score about as well as the average team"],
+            ["{T} have had trouble scoring", "{Ts} offense has been a step behind most of the league", "Points don't come easily for {T}"],
+            ["{T} have one of the league's worst offenses", "Scoring is a nightly struggle for {T}", "{T} are near the bottom of the league at putting the ball in the basket"]][o]
+    follow = [["it adds up to one of the best offenses around"], ["the results have been good"], ["it all nets out to an average offense"], ["the results have lagged behind most of the league"], ["it hasn't led to many points"]][o]
+    verdict = Beat("v", 10, [1, 1, 0, -1, -1][o], lead, follow, st("ortg"))
+    b = []
+    fast, slow = rk("pace") <= 6, rk("pace") >= N - 5
+    if fast or slow:
+        b.append(Beat("pace", 6.2, 0, ["{T} want to run"] if fast else ["{T} would rather walk it up"],
+                      ["they play fast", "they push the ball whenever they can"] if fast else ["they slow the game down and grind", "they play at one of the slowest paces around"], st("pace")))
+    if rk("fg3_rate") <= 6:
+        good = rk("fg3_pct") <= 10
+        b.append(Beat("threes", 6.4, 0, ["{T} live behind the three-point line", "Everything {T} do is built around the three"],
+                      ["they fire away from deep, and they make enough to keep doing it" if good else "they take threes in bulk", "a big share of their shots come from behind the arc"], st("fg3_rate", "fg3_pct")))
+    elif rk("fg3_rate") >= N - 5:
+        b.append(Beat("threes", 6.4, 0, ["{T} are a throwback, content to score inside the arc"], ["they take fewer threes than almost anyone", "they do most of their work inside the arc"], st("fg3_rate", "paint_100")))
+    good = {"efg": ["shot-making is the foundation", "they shoot it better than most", "the ball goes in when they shoot it, simple as that"],
+            "tov_pct": ["they rarely beat themselves with turnovers", "they take good care of the ball"],
+            "orb_pct": ["they hunt their own misses", "the offensive glass is a steady source of extra chances"],
+            "ftr": ["they get to the line as well as anyone" if rk("ftr") <= 3 else "they know how to get to the line", "they put pressure on defenses until somebody fouls"],
+            "paint_100": ["they do a lot of damage in the paint", "they get to the rim and finish there"],
+            "fb_100": ["they're dangerous in transition", "easy baskets on the break keep the offense going"],
+            "ast_rate": ["the ball moves", "nearly everything comes off a pass"]}
+    bad = {"efg": ["they simply don't shoot it well enough", "the shots haven't been falling"], "tov_pct": ["they're careless with the ball", "turnovers keep getting in the way"],
+           "orb_pct": ["a miss usually ends the possession", "they get very little from the offensive glass"], "ftr": ["they hardly ever get to the line", "free throws aren't part of the plan"],
+           "paint_100": ["they don't get much at the rim"], "fb_100": ["they get very little in transition"], "ast_rate": ["it's a lot of one-on-one basketball", "few of their baskets come off a pass"]}
+    for i, k in enumerate(sorted(good, key=lambda k: R[k][t])[:3]):
+        if rk(k) <= 10:
+            b.append(Beat("g" + k, 7 - i - (rk(k) > 5), 1, (), good[k], st(k)))
+    for i, k in enumerate(sorted(bad, key=lambda k: -R[k][t])[:2]):
+        if rk(k) >= N - 8:
+            b.append(Beat("b" + k, 6.8 - i, -1, (), bad[k], st(k)))
+    x = weave(v, verdict, b, fillers(name, name), 5, st("ortg", "efg", "tov_pct", "orb_pct", "ftr", "fg3_pct"))
+    return {"text": x["text"], "stats": x["stats"]}
+
+
+def defense_identity(S, R, t, name, v):
+    rk = lambda k: R[k][t]
+    st = lambda *ks: [_stat(S, R, k, t) for k in ks]
+    N = len(S)
+    d = _band(rk("drtg"))
+    lead = [["{T} defend at an elite level", "{Ts} defense is among the very best", "{T} get stops as reliably as anyone", "The defense is what makes {T} dangerous", "Scoring on {T} is miserable work"],
+            ["{T} have a good defense", "{T} are tougher to score on than most", "{T} can get stops", "{T} hold up well on this end"],
+            ["{Ts} defense is about average", "{T} are ordinary on defense", "{T} land in the middle of the pack on defense", "{Ts} defense won't win or lose many games by itself"],
+            ["{T} leak points", "Stops have been hard to find for {T}", "{Ts} defense has been below par"],
+            ["{T} have one of the league's worst defenses", "Just about everyone scores on {T}", "{T} can't keep teams off the scoreboard"]][d]
+    verdict = Beat("v", 10, [1, 1, 0, -1, -1][d], lead, [], st("drtg"))
     ins, out_ = rk("o_fg2_pct"), rk("o_fg3_pct")
+    b = []
     if ins <= 8 and out_ >= N - 9:
-        s.append(f"They protect the paint ({ordinal(ins)} on twos allowed) but give up threes ({ordinal(out_)} in three-point percentage allowed), so expect opponents to bomb away.")
+        b.append(Beat("split", 8, 0, (), ["they protect the paint and pay for it at the three-point line", "nothing comes easy inside, but shooters get their looks"], st("o_fg2_pct", "o_fg3_pct"), "shot"))
     elif out_ <= 8 and ins >= N - 9:
-        s.append(f"They run teams off the line ({ordinal(out_)} in three-point defense) but are soft inside ({ordinal(ins)} on twos allowed).")
+        b.append(Beat("split", 8, 0, (), ["they run shooters off the line, but the paint is there for the taking", "they take away the three and give up the drive"], st("o_fg3_pct", "o_fg2_pct"), "shot"))
     elif ins <= 8:
-        s.append(f"The interior is the strength: opponents make just {pc(r['o_fg2_pct'], 1)} of their twos ({ordinal(ins)}).")
-    if rk("o_tov_pct") <= 6:
-        s.append(f"They're disruptive, forcing turnovers on {pc(r['o_tov_pct'], 1)} of possessions ({ordinal(rk('o_tov_pct'))}).")
-    if rk("drb_pct") >= N - 5:
-        s.append(f"Finishing possessions is a problem: they're {ordinal(rk('drb_pct'))} in defensive rebounding.")
-    elif rk("drb_pct") <= 5:
-        s.append(f"They end possessions with the rebound ({ordinal(rk('drb_pct'))} in defensive rebound rate).")
-    if rk("o_ftr") >= N - 4:
-        s.append(f"They foul too much ({ordinal(rk('o_ftr'))} in opponent free throw rate).")
-    if rk("o_fb_100") >= N - 4:
-        s.append("Transition defense is a weakness; teams run on them.")
-    return " ".join(s[:4])
+        b.append(Beat("ins", 7, 1, (), ["the paint is their territory", "finishing over them inside is hard work"], st("o_fg2_pct", "o_paint_100"), "shot"))
+    elif out_ <= 8:
+        b.append(Beat("outs", 6.5, 1, (), ["teams don't shoot it well from deep against them", "shooters have had a hard time against them"], st("o_fg3_pct"), "shot"))
+    elif ins >= N - 6:
+        b.append(Beat("ins", 7, -1, (), ["teams get what they want inside", "the paint is too easy to score in"], st("o_fg2_pct", "o_paint_100"), "shot"))
+    elif out_ >= N - 6:
+        b.append(Beat("outs", 6.5, -1, (), ["they get hurt from three", "opponents have shot it very well from deep"], st("o_fg3_pct"), "shot"))
+    for k, hi, lo in [("o_tov_pct", ["they create turnovers better than most", "their hands are always active, and the turnovers follow"], ["they almost never take the ball away", "opponents can run their offense without worrying about steals"]),
+                      ("drb_pct", ["they finish the job with the rebound", "one shot is usually all an opponent gets"], ["rebounding undoes a lot of their good work", "they give up too many second chances"]),
+                      ("o_ftr", ["they do it without fouling", "they stay out of foul trouble"], ["they foul far too much", "they put teams on the line too often"]),
+                      ("o_fb_100", ["they get back", "nobody gets much on the break against them"], ["teams run on them", "getting back in transition has been a problem"])]:
+        if rk(k) <= 6:
+            b.append(Beat(k, 6 - rk(k) / 10, 1, (), hi, st(k)))
+        elif rk(k) >= N - 5:
+            b.append(Beat(k, 6 - (N - rk(k)) / 10, -1, (), lo, st(k)))
+    if len(b) < 2:
+        b.append(bestworst([(rank_p(rk("o_efg"), N), "contesting shots", st("o_efg")[0]), (rank_p(rk("o_tov_pct"), N), "forcing turnovers", st("o_tov_pct")[0]),
+                            (rank_p(rk("drb_pct"), N), "on the glass", st("drb_pct")[0]), (rank_p(rk("o_ftr"), N), "avoiding fouls", st("o_ftr")[0])], v, b))
+        if b[-1]:
+            b[-1].follow = [x.replace("they were better", "they've been better").replace("they did fine", "they've done fine").replace("their best work came", "their best work has come").replace("their worst ", "their worst ").replace("the good came", "the good has come")
+                            .replace("came up short", "come up short").replace("what they gained", "what they gain").replace("they gave back", "they give back").replace("of the trouble came", "of the trouble has come")
+                            for x in b[-1].follow]
+    x = weave(v, verdict, b, fillers(name, name), 4, st("drtg", "o_efg", "o_tov_pct", "drb_pct", "o_ftr", "o_fg3_pct"), open_with=0)
+    return {"text": x["text"], "stats": x["stats"]}
 
 
-def how_to_beat(S, R, t, name):
-    r = S.loc[t]
-    rk = lambda k: R[k][t]
-    lg = S.mean(numeric_only=True)
+def how_to_beat(S, R, t, name, v):
+    """Up to three game-plan notes, the worst weakness first."""
     N = len(S)
-    out = []
-    cand = [
-        ("o_fg3_pct", f"Let it fly. They allow {pc(r['o_fg3_pct'], 1)} from three ({ordinal(rk('o_fg3_pct'))}; league average {pc(lg['o_fg3_pct'], 1)}), so spacing and ball movement should create open looks."),
-        ("o_fg2_pct", f"Attack the basket. Opponents make {pc(r['o_fg2_pct'], 1)} of their twos ({ordinal(rk('o_fg2_pct'))}; league {pc(lg['o_fg2_pct'], 1)}), so drive and post rather than settle."),
-        ("drb_pct", f"Crash the offensive glass. They rebound only {pc(r['drb_pct'], 1)} of opponent misses ({ordinal(rk('drb_pct'))})."),
-        ("o_ftr", f"Draw fouls. They send opponents to the line {r['o_ftr'] * 100:.1f} times per 100 shots ({ordinal(rk('o_ftr'))})."),
-        ("o_fb_100", f"Run. They allow {r['o_fb_100']:.1f} fast-break points per 100 possessions ({ordinal(rk('o_fb_100'))})."),
-        ("tov_pct", f"Pressure the ball. They turn it over on {pc(r['tov_pct'], 1)} of possessions ({ordinal(rk('tov_pct'))}; league {pc(lg['tov_pct'], 1)})."),
-        ("efg", f"Make them beat you with jumpers. They're {ordinal(rk('efg'))} in eFG% ({pc(r['efg'], 1)}), so pack the paint and live with contested shots."),
-        ("orb_pct", "Gang-rebound and get out in transition. They don't chase their own misses, so you can leak out."),
-        ("fg3_pct", f"Run them off the three-point line; they shoot it {pc(r['fg3_pct'], 1)} ({ordinal(rk('fg3_pct'))}), so make them prove it."),
-    ]
-    for k, txt in sorted(cand, key=lambda c: -R[c[0]][t]):
-        if rk(k) >= N - 9:
-            out.append(txt)
-        if len(out) == 3:
-            break
-    if not out:
-        out.append("There's no glaring hole. Win the possession game: limit turnovers and offensive rebounds, and make your open threes.")
-    return out
+    cand = {
+        "o_fg3_pct": ["Let it fly. Shooters have found plenty of room against them, so move the ball and take the open three.", "Bomb away. They haven't been able to run people off the three-point line."],
+        "o_fg2_pct": ["Attack the basket. They don't stop much inside, so drive and post up rather than settle.", "Get to the rim. Jumpers let them off the hook."],
+        "drb_pct": ["Send people to the offensive glass. They don't finish possessions with a rebound often enough.", "Crash the boards, because a miss against them isn't always the end of the trip."],
+        "o_ftr": ["Drive into bodies and draw fouls. They reach.", "Get to the line early and often. They foul too much to hold up against pressure."],
+        "o_fb_100": ["Run on them. They're slow to get back.", "Push it off every miss, since their transition defense has been a weak spot."],
+        "tov_pct": ["Get into the ball. They'll turn it over if you make them uncomfortable.", "Pressure pays off here. They cough it up more than most."],
+        "efg": ["Make them beat you with jumpers. Pack the paint and live with the contested ones.", "Load up inside and dare them to shoot, because the shots haven't been falling."],
+        "orb_pct": ["Rebound and go. They don't chase their own misses, so there's room to leak out."],
+        "fg3_pct": ["Give help off their shooters. The three hasn't been a weapon for them.", "Let them prove it from deep before you send anyone out there."],
+    }
+    out = [{"text": v.pick(cand[k]), "stats": [_stat(S, R, k, t)]} for k in sorted(cand, key=lambda k: -R[k][t]) if R[k][t] >= N - 9][:3]
+    return out or [{"text": "There's no glaring hole. Win the possession game: limit turnovers, keep them off the offensive glass, and make your open threes.",
+                    "stats": [_stat(S, R, k, t) for k in ("tov_pct", "orb_pct", "o_fg3_pct")]}]
 
 
 # matchups: (offense key of team A, defense key of team B, label A, label B, weight)
@@ -277,73 +299,47 @@ def matchups(S, R, M, t, names, n=5):
 
 def scouting(S, R, M, t, the, names):
     good, bad = strengths_weaknesses(S, R, t)
-    return {"offense": offense_identity(S, R, t, the[t]), "defense": defense_identity(S, R, t, the[t]),
-            "strengths": good, "weaknesses": bad, "beat": how_to_beat(S, R, t, the[t]),
+    said = set()
+    return {"offense": offense_identity(S, R, t, the[t], Voice(t + "o", said)), "defense": defense_identity(S, R, t, the[t], Voice(t + "d", said)),
+            "strengths": good, "weaknesses": bad, "beat": how_to_beat(S, R, t, the[t], Voice(t + "b", said)),
             "matchups": matchups(S, R, M, t, names)}
 
 
 # --- preview blurbs -------------------------------------------------------------
-PV = {
-    # key: (opposing key, strength phrase, weakness phrase, opponent-good phrase, opponent-bad phrase, edge text, risk text)
-    "efg": ("o_efg", "making shots", "shooting the ball", "contesting shots", "defending shots",
-            "so the looks should be there", "and they make you earn every look"),
-    "fg3_pct": ("o_fg3_pct", "shooting threes", "three-point shooting", "running teams off the line", "closing out on shooters",
-                "so this could be a big night from deep", "so the long ball may not bail them out"),
-    "tov_pct": ("o_tov_pct", "taking care of the ball", "ball security", "forcing turnovers", "creating turnovers",
-                "so expect clean, possession-by-possession basketball", "so expect pressure and live-ball turnovers"),
-    "orb_pct": ("drb_pct", "crashing the offensive glass", "offensive rebounding", "finishing possessions with the rebound", "defensive rebounding",
-                "so second chances should be there", "so one shot may be all they get"),
-    "ftr": ("o_ftr", "getting to the free-throw line", "drawing fouls", "defending without fouling", "foul discipline",
-            "so expect a parade to the line", "so the whistle may not help them"),
-    "o_efg": ("efg", "contesting shots", "shot defense", "shot-making", "shooting",
-              "so the shots should be tough", "so they need to be sharp on closeouts"),
-    "o_tov_pct": ("tov_pct", "forcing turnovers", "creating turnovers", "ball security", "taking care of the ball",
-                  "so they should get some easy points", "so they'll need to get stops the hard way"),
-    "drb_pct": ("orb_pct", "finishing possessions", "defensive rebounding", "offensive rebounding", "crashing the glass",
-                "so one shot and done should be the theme", "so boxing out is the priority"),
+# unit: (the opponent's answer to it, plain name, phrases when good, phrases when bad)
+UNITS = {
+    "efg": ("o_efg", "shooting", ["shoot it well", "make a lot of their shots"], ["don't shoot it well", "miss too many shots"]),
+    "fg3_pct": ("o_fg3_pct", "three-point shooting", ["shoot the three well", "can beat you from deep"], ["have trouble making threes", "don't get much from the three-point line"]),
+    "tov_pct": ("o_tov_pct", "ball security", ["take good care of the ball", "rarely turn it over"], ["turn the ball over too much", "are loose with the ball"]),
+    "orb_pct": ("drb_pct", "offensive rebounding", ["go get their own misses", "are a handful on the offensive glass"], ["rarely get second chances", "don't do much on the offensive glass"]),
+    "ftr": ("o_ftr", "getting to the line", ["get to the foul line a lot", "draw plenty of fouls"], ["seldom get to the foul line", "don't draw many fouls"]),
+    "o_efg": ("efg", "shot defense", ["make opponents take tough shots", "contest nearly everything"], ["give up too many good looks", "let opponents shoot a high percentage"]),
+    "o_fg3_pct": ("fg3_pct", "three-point defense", ["defend the three-point line well", "don't get beat from deep very often"], ["get hurt by the three", "leave shooters open"]),
+    "o_tov_pct": ("tov_pct", "forcing turnovers", ["force a lot of turnovers", "pressure the ball and come away with it"], ["rarely take the ball away", "don't force many turnovers"]),
+    "drb_pct": ("orb_pct", "defensive rebounding", ["clean up the defensive glass", "end possessions with a rebound"], ["give up too many offensive rebounds", "have trouble finishing possessions with a rebound"]),
+    "o_ftr": ("ftr", "defending without fouling", ["defend without fouling", "keep opponents off the foul line"], ["foul too much", "send teams to the line too often"]),
+}
+# what follows when a unit meets a weak answer (edge) or a strong one (risk)
+THEN = {
+    "efg": (["good looks shouldn't be hard to find", "the shots ought to be there"], ["points could be hard to come by", "every basket may have to be earned"]),
+    "fg3_pct": (["this could be a big game from deep", "expect the threes to go up early and often"], ["the three may not bail them out", "they'll need to find points closer in"]),
+    "tov_pct": (["they should get a shot up nearly every trip", "wasted possessions shouldn't be an issue"], ["live-ball turnovers could swing this one", "sloppy stretches could get expensive"]),
+    "orb_pct": (["second chances should be there", "misses may not matter as much as usual"], ["one shot may be all they get each trip", "they'll have to make the first one count"]),
+    "ftr": (["it could be a long parade to the line", "foul trouble is a real possibility"], ["easy points at the line may not come", "they'll have to score from the field"]),
+    "o_efg": (["points should be hard to come by", "it could be a frustrating game for those shooters"], ["the closeouts will have to be sharper than usual", "this could turn into a shootout they don't want"]),
+    "o_tov_pct": (["there should be some easy points off mistakes", "a few steals could turn into a run"], ["they'll need to get their stops the hard way", "don't count on many extra possessions"]),
+    "drb_pct": (["one and done should be the theme", "second chances should be scarce"], ["boxing out has to be the priority", "second chances could pile up"]),
 }
 
 
-def preview(S, R, t, o, the):
+def preview(S, R, t, o, the, said=None):
+    """Strengths and weaknesses of team t against opponent o."""
     N = len(S)
-    nm, on = the[t], the[o]
-    items = sorted(PV, key=lambda k: R[k][t])
-    strong = [k for k in items if R[k][t] <= 10][:2]
-    weak = [k for k in items[::-1] if R[k][t] >= N - 9][:2]
-    def rk(k, x):
-        return ordinal(R[k][x])
-    if strong:
-        k = strong[0]
-        ok = PV[k][0]
-        orank = R[ok][o]
-        parts = [f"{cap(nm)} are at their best {PV[k][1]} ({rk(k, t)})"]
-        if len(strong) > 1:
-            parts[0] += f" and {PV[strong[1]][1]} ({rk(strong[1], t)})"
-        s = parts[0] + "."
-        if orank >= N - 9:
-            s += f" That's the matchup to watch: {on} rank {ordinal(orank)} in {PV[k][4]}, {PV[k][5]}."
-        elif orank <= 10:
-            s += f" It's strength on strength, though: {on} are {ordinal(orank)} in {PV[k][3]}, {PV[k][6]}."
-        else:
-            s += f" {cap(on)} are middle of the pack in {PV[k][4]} ({ordinal(orank)})."
-    else:
-        best = items[:2]
-        s = f"Nothing {nm} do is elite, but their best traits are {PV[best[0]][1]} ({rk(best[0], t)}) and {PV[best[1]][1]} ({rk(best[1], t)})."
-    if weak:
-        k = weak[0]
-        ok = PV[k][0]
-        orank = R[ok][o]
-        w = f"The concern is {PV[k][2]} ({rk(k, t)})"
-        if len(weak) > 1:
-            w += f", along with {PV[weak[1]][2]} ({rk(weak[1], t)})"
-        w += "."
-        if orank <= 10:
-            w += f" {cap(on)} are built to exploit it ({ordinal(orank)} in {PV[k][3]}), so expect them to test it early."
-        elif orank >= N - 9:
-            w += f" The good news: {on} rank {ordinal(orank)} in {PV[k][3]}, so it may not get exposed."
-        else:
-            w += f" {cap(on)} rank {ordinal(orank)} in {PV[k][3]}, so expect them to test it."
-    else:
-        worst = items[-1]
-        w = f"There aren't many holes to pick at. The closest thing is {PV[worst][2]} ({rk(worst, t)})."
-    return {"strengths": s, "weaknesses": w}
+    def item(k):
+        ok, noun, good, bad = UNITS[k]
+        return {"noun": noun, "good": good, "bad": bad, "vgood": UNITS[ok][2], "vbad": UNITS[ok][3], "edge": THEN[k][0], "risk": THEN[k][1],
+                "r": R[k][t], "ro": R[ok][o], "n": N, "stats": [_stat(S, R, k, t, t), _stat(S, R, ok, o, o)]}
+    items = sorted(THEN, key=lambda k: R[k][t])
+    strong = [item(k) for k in items if R[k][t] <= 10][:2]
+    weak = [item(k) for k in items[::-1] if R[k][t] >= N - 9][:2]
+    return preview_text(the[t], the[o], strong, weak, [item(k) for k in items[:2]], item(items[-1]), Voice(t + o, said))

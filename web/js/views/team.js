@@ -1,6 +1,6 @@
 import { esc, fmt, chip, ord } from '../format.js';
 import { pbars, pills, res } from '../collapse.js';
-import { get, teamLogs, badge, H, crumbs, seasonOpts, seasonName, state, toolbar, bindToolbar, bindJumps, liveChart, drawSeason, drawRadar, fpLegend, teamName, meta } from '../ui.js';
+import { get, teamLogs, badge, H, crumbs, seasonOpts, seasonName, state, toolbar, bindToolbar, bindJumps, liveChart, drawSeason, drawRadar, fpLegend, teamName, meta, writeup, statChips } from '../ui.js';
 
 const avg = (gs, k) => { const v = gs.map(g => g[k]).filter(x => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 const variant = t => t.sections[state.neutral && t.sections.neutral ? 'neutral' : 'all'];
@@ -71,17 +71,21 @@ export async function team(ctx, season, t) {
   const R = d.report;
   const rkList = (items, cls) => items.length ? `<ul class="rk">${items.map(x => `<li><span class="rkn ${cls}">${ord(x.rank)}</span><span><span class="dim">${esc(x.side)}</span>${esc(x.text)}</span></li>`).join('')}</ul>` : '<p class="dim">Nothing stands out.</p>';
   const scout = R ? `<section class="card scout" id="scout"><h2>Scouting Report</h2>
-    <p class="lede"><b>Offense.</b> ${esc(R.offense)}</p>
-    <p class="lede"><b>Defense.</b> ${esc(R.defense)}</p>
+    ${writeup(R.offense, T, null, '<b>Offense.</b> ')}
+    ${writeup(R.defense, T, null, '<b>Defense.</b> ')}
     <div class="sw"><div><h3>Strengths</h3>${rkList(R.strengths, 'good')}</div><div><h3>Weaknesses</h3>${rkList(R.weaknesses, 'bad')}</div></div>
-    <h3>How to beat them</h3><ol class="plan">${R.beat.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+    <h3>How to beat them</h3><ol class="plan">${R.beat.map(x => typeof x === 'string' ? `<li>${esc(x)}</li>` : `<li>${esc(x.text)}${statChips(x.stats, T)}</li>`).join('')}</ol>
     <p class="note">${esc(S.scoutNote)}</p></section>` : '';
   const met = o => {
     const gs = d.games.filter(g => g.opp === o && g.us != null);
     return gs.map(g => `${g.us > g.them ? 'Won' : g.us < g.them ? 'Lost' : 'Tied'} ${g.us}–${g.them} ${S.daily ? 'on ' + S.gameLabel(g) : 'in Wk ' + g.week}`).join('; ');
   };
+  // "Hawks shooting (3rd) vs. Pistons shot defense (27th)": the ranks as shaded chips
+  const N = Object.keys(data.teams).length;
+  const rankShade = w => esc(w).replace(/ (?:\((\d+)(st|nd|rd|th)\)|(\d+)(st|nd|rd|th)(?=,|$))/g, (m, r1, s1, r2, s2) => { const r = r1 || r2, s = s1 || s2, p = Math.round((N - r) / Math.max(1, N - 1) * 100);
+    return ` <span class="rkc ${p < 50 ? 'lo' : 'hi'}" style="--t:${Math.min(1, Math.abs(p - 50) / 50).toFixed(2)}">${r}${s}</span>`; });
   const muList = list => `<ul class="mu">${list.map(m => `<li><a class="who" href="${H.team(ctx.sport, season, m.team)}">${badge(m.team, T, 'sm')} ${esc(teamName(m.team, T))}</a>${met(m.team) ? `<span class="met">${esc(met(m.team))}</span>` : ''}
-    <ul class="why">${m.why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></li>`).join('')}</ul>`;
+    <ul class="why">${m.why.map(w => `<li>${rankShade(w)}</li>`).join('')}</ul></li>`).join('')}</ul>`;
   const matchups = R?.matchups ? `<section class="card" id="matchups"><h2>Matchups</h2>
     <div class="sw"><div><h3>Best matchups</h3>${muList(R.matchups.best)}</div><div><h3>Toughest matchups</h3>${muList(R.matchups.worst)}</div></div>
     <p class="note">${esc(S.matchupNote)}</p></section>` : '';

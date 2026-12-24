@@ -153,6 +153,19 @@ def pregame(G, team, week, side):
         return None
     m = rows[[k for k, _, _ in METRICS]].mean(numeric_only=True).to_dict()
     m["games"] = len(rows)
+    # where that average stood among all teams at the time (100 = best for the unit)
+    cache = G.setdefault("_pre", {})
+    if (week, side) not in cache:
+        prior = off[off["week"] < week]
+        if POOL is not None:
+            prior = prior[POOL(prior)]
+        g = prior.groupby("team" if side == "off" else "opp")["epa_play"].agg(["mean", "size"])
+        cache[(week, side)] = g.loc[g["size"] >= 2, "mean"].to_numpy()
+    vals = cache[(week, side)]
+    if len(vals) > 1:
+        x = m["epa_play"]
+        m["p"] = round(100 * float(((vals < x) if side == "off" else (vals > x)).sum()) / (len(vals) - 1))
+        m["p"] = min(100, m["p"])
     return m
 
 

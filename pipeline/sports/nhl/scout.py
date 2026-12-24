@@ -2,7 +2,8 @@
 season totals (see stats.season)."""
 import numpy as np
 
-from ..nba.story import cap, ordinal
+from prose import Beat, Voice, bestworst, names as fillers, preview_text, rank_p, stat, weave
+from ..nba.story import ordinal
 
 # (key, label, direction) for each spoke, clockwise from the top. Four groups
 # of three; defense spoke i is the answer to offense spoke i.
@@ -81,70 +82,123 @@ def strengths_weaknesses(S, R, t, n=5):
     return f(good), f(bad)
 
 
-def _tier(r, words):
-    return words[0] if r <= 5 else words[1] if r <= 12 else words[2] if r <= 20 else words[3] if r <= 27 else words[4]
+LAB = {"xg_pct5": ("5v5 xG%", "pct1"), "xgf60_5": ("5v5 xG/60", "num2"), "cf60_5": ("5v5 attempts/60", "num1"), "quality": ("xG per attempt", "num2"), "hd60": ("High-danger/60", "num1"),
+       "rush60": ("Rush chances/60", "num1"), "finish60": ("Goals above exp./60", "signed2"), "sh_pct": ("Shooting %", "pct1"), "pp_pct": ("Power play", "pct1"), "pen_drawn60": ("Penalties drawn/60", "num1"),
+       "gf_gp": ("Goals/game", "num2"), "ga_gp": ("Goals allowed/game", "num2"), "xga60_5": ("5v5 xG allowed/60", "num2"), "ca60_5": ("5v5 attempts allowed/60", "num1"),
+       "o_hd60": ("High-danger allowed/60", "num1"), "o_rush60": ("Rush chances allowed/60", "num1"), "sv_pct": ("Save %", "sv"), "gsax60": ("GSAx/60", "signed2"), "pk_pct": ("Penalty kill", "pct1"),
+       "pen_taken60": ("Penalties taken/60", "num1")}
 
 
-def offense_identity(S, R, t, name):
-    r, rk, N = S.loc[t], (lambda k: R[k][t]), len(S)
-    s = [f"{cap(name)} are {_tier(rk('xgf60_5'), ['one of the best chance-creating teams in the league', 'a good offensive team', 'about average at creating chances', 'below average at creating chances', 'one of the weakest offenses in the league'])} "
-         f"({ordinal(rk('xgf60_5'))} in 5-on-5 expected goals per 60, {r['xgf60_5']:.2f}) and score {r['gf_gp']:.2f} goals a game ({ordinal(rk('gf_gp'))})."]
+def _stat(S, R, k, t, team=None):
+    lab, f = LAB[k]
+    v = S.at[t, k]
+    return None if v != v else stat(lab, float(v), f, rank_p(R[k][t], len(S)), R[k][t], team)
+
+
+def _band(r):
+    return next((i for i, c in enumerate((5, 12, 20, 27)) if r <= c), 4)
+
+
+def offense_identity(S, R, t, name, v):
+    rk, N = (lambda k: R[k][t]), len(S)
+    st = lambda *ks: [_stat(S, R, k, t) for k in ks]
+    i = _band(rk("xgf60_5"))
+    lead = [["{T} create chances as well as anyone in the league", "Few teams spend as much time around the net as {T}", "{Ts} attack is one of the best around"],
+            ["{T} have a good offense", "{T} create more than their share of chances", "{Ts} attack is better than most"],
+            ["{T} are about average at creating chances", "{Ts} attack is middle of the road", "{T} generate about as much as the typical team"],
+            ["{T} don't create quite enough", "Chances have been a little scarce for {T}", "{Ts} attack has been a step behind most of the league"],
+            ["{T} have trouble creating anything", "{Ts} attack is one of the weakest in the league", "Good chances are rare for {T}"]][i]
+    verdict = Beat("v", 10, [1, 1, 0, -1, -1][i], lead, ["the overall chance creation is " + ["excellent", "good", "average", "below average", "near the bottom of the league"][i]], st("xgf60_5", "gf_gp"))
+    b = []
     vol, qual = rk("cf60_5"), rk("quality")
     if vol <= 8 and qual >= N - 10:
-        s.append(f"It's a volume attack: lots of attempts ({ordinal(vol)}) but from the outside ({ordinal(qual)} in xG per attempt).")
+        b.append(Beat("volume", 7, 0, ["{T} shoot from everywhere"], ["they throw a lot of pucks at the net, though many come from the outside", "it's a volume approach, with more shots than great looks"], st("cf60_5", "quality"), "style"))
     elif qual <= 8 and vol >= N - 10:
-        s.append(f"They pick their spots: not many attempts ({ordinal(vol)}), but good ones ({ordinal(qual)} in xG per attempt).")
+        b.append(Beat("quality", 7, 0, ["{T} pick their spots"], ["they don't shoot a lot, but the shots they take are good ones", "they'd rather wait for the right look than pile up shots"], st("quality", "cf60_5"), "style"))
     elif qual <= 8:
-        s.append(f"They get to the dangerous areas: {ordinal(qual)} in shot quality and {ordinal(rk('hd60'))} in high-danger chances.")
+        b.append(Beat("danger", 6.8, 1, (), ["they get to the dangerous areas", "the looks they get are good ones"], st("quality", "hd60"), "style"))
+    elif rk("hd60") >= N - 5:
+        b.append(Beat("outside", 6.6, -1, (), ["too much of the offense stays on the outside", "they don't get to the net enough"], st("hd60", "quality"), "style"))
     if rk("rush60") <= 5:
-        s.append(f"They hurt you in transition ({ordinal(rk('rush60'))} in rush chances).")
+        b.append(Beat("rush", 6, 1, ["{T} are dangerous off the rush"], ["they hurt teams in transition", "they're a threat every time the puck turns over"], st("rush60")))
+    elif rk("rush60") >= N - 3:
+        b.append(Beat("rush", 4.5, -1, (), ["the rush gives them almost nothing", "they rarely catch anyone in transition"], st("rush60")))
     fin = rk("finish60")
     if fin <= 5:
-        s.append(f"They've also finished well above expectation ({r['finish60']:+.2f} goals per 60, {ordinal(fin)}), which may not last.")
-    elif fin >= N - 4:
-        s.append(f"Finishing has let them down ({r['finish60']:+.2f} goals per 60 against expected, {ordinal(fin)}), so the goals could come.")
+        b.append(Beat("finish", 6.6, 1, (), ["they've been finishing at a rate that may be hard to keep up", "the puck has been going in more often than the chances suggest it should"], st("finish60", "sh_pct")))
+    elif fin >= N - 5:
+        b.append(Beat("finish", 6.6, -1, (), ["they haven't finished their chances, so more goals could be on the way", "the goals haven't matched the chances, and some of that is bad luck"], st("finish60", "sh_pct")))
     pp = rk("pp_pct")
-    if pp <= 6 or pp >= N - 5:
-        s.append(f"The power play is {'a weapon' if pp <= 6 else 'a problem'} ({pc(r['pp_pct'])}, {ordinal(pp)}).")
-    return " ".join(s)
+    if pp <= 6:
+        b.append(Beat("pp", 6.2, 1, ["The power play drives {T}"] if i > 1 else (), ["the power play is a weapon", "taking a penalty against them is asking for trouble"], st("pp_pct")))
+    elif pp >= N - 5:
+        b.append(Beat("pp", 6.2, -1, (), ["the power play has been a problem", "the power play hasn't given them much"], st("pp_pct")))
+    if len(b) < 2:
+        b.append(_tense(bestworst([(rank_p(rk(k), N), w, st(k)[0]) for k, w in {"hd60": "around the net", "cf60_5": "in shot volume", "pp_pct": "on the power play", "rush60": "off the rush"}.items()], v, b)))
+    x = weave(v, verdict, b, fillers(name, name), 5, st("xgf60_5", "gf_gp", "hd60", "cf60_5", "finish60", "pp_pct"), open_with=.4)
+    return {"text": x["text"], "stats": x["stats"]}
 
 
-def defense_identity(S, R, t, name):
-    r, rk, N = S.loc[t], (lambda k: R[k][t]), len(S)
-    s = [f"Defensively they're {_tier(rk('xga60_5'), ['elite at limiting chances', 'good at limiting chances', 'average at limiting chances', 'leaky', 'one of the leakiest teams in the league'])} "
-         f"({ordinal(rk('xga60_5'))}, {r['xga60_5']:.2f} xG allowed per 60 at 5-on-5) and allow {r['ga_gp']:.2f} goals a game ({ordinal(rk('ga_gp'))})."]
-    g = rk("gsax60")
+def _tense(x):
+    if x:
+        x.follow = [y.replace("they were better", "they've been better").replace("their best work came", "their best work has come") for y in x.follow if y.startswith(("they were better", "their best"))] \
+            or [y.replace("came up short", "have come up short").replace("trouble came", "trouble has come") for y in x.follow]
+    return x
+
+
+def defense_identity(S, R, t, name, v):
+    rk, N = (lambda k: R[k][t]), len(S)
+    st = lambda *ks: [_stat(S, R, k, t) for k in ks]
+    i, g = _band(rk("xga60_5")), rk("gsax60")
+    lead = [["{T} don't give up much of anything", "{T} are among the best in the league at shutting teams down", "Chances against {T} are hard to come by"],
+            ["{T} defend well", "{T} do a good job of limiting chances", "{T} keep most games under control defensively"],
+            ["{T} are average defensively", "{Ts} team defense is neither a strength nor a weakness", "{T} give up about as much as the typical team"],
+            ["{T} give up a little too much", "{Ts} team defense has been leaky", "Opponents find their chances against {T}"],
+            ["{T} give up chances in bunches", "{T} have one of the leakiest defenses in the league", "{T} spend far too much time defending"]][i]
+    verdict = Beat("v", 10, [1, 1, 0, -1, -1][i], lead, [], st("xga60_5", "ga_gp"))
+    b = []
     if g <= 6:
-        s.append(f"The goaltending has been a strength: {r['gsax60']:+.2f} goals saved above expected per 60 ({ordinal(g)}, {sv(r['sv_pct'])}).")
+        b.append(Beat("goalie", 7.4, 1, (), ["the goaltending has covered for a lot of it" if i >= 3 else "the goaltending makes it even harder" if i <= 1 else "the goaltending has been the difference", "the goalies have been stopping pucks they had no business stopping"], st("gsax60", "sv_pct")))
     elif g >= N - 5:
-        s.append(f"The goaltending has hurt them: {r['gsax60']:+.2f} goals saved above expected per 60 ({ordinal(g)}, {sv(r['sv_pct'])}).")
+        b.append(Beat("goalie", 7.4, -1, (), ["the goaltending has let them down", "the goalies haven't made enough saves", "too many stoppable shots have gone in"], st("gsax60", "sv_pct")))
     if rk("o_hd60") <= 6:
-        s.append(f"They keep opponents out of the slot ({ordinal(rk('o_hd60'))} in high-danger chances allowed).")
+        b.append(Beat("slot", 6, 1, (), ["they keep people away from the front of the net", "the slot is well guarded"], st("o_hd60")))
     elif rk("o_hd60") >= N - 5:
-        s.append(f"Opponents get to the net too easily ({ordinal(rk('o_hd60'))} in high-danger chances allowed).")
+        b.append(Beat("slot", 6, -1, (), ["opponents get to the net too easily", "the front of the net is too open"], st("o_hd60")))
+    if rk("o_rush60") <= 5:
+        b.append(Beat("rush", 5.2, 1, (), ["nobody gets much off the rush against them"], st("o_rush60")))
+    elif rk("o_rush60") >= N - 4:
+        b.append(Beat("rush", 5.2, -1, (), ["they get caught in transition", "they give up too much off the rush"], st("o_rush60")))
     pk = rk("pk_pct")
-    if pk <= 6 or pk >= N - 5:
-        s.append(f"The penalty kill is {'a strength' if pk <= 6 else 'a weakness'} ({pc(r['pk_pct'])}, {ordinal(pk)}).")
+    if pk <= 6:
+        b.append(Beat("pk", 5.8, 1, (), ["the penalty kill is a strength", "they can kill a penalty"], st("pk_pct")))
+    elif pk >= N - 5:
+        b.append(Beat("pk", 5.8, -1, (), ["the penalty kill has cost them", "they've had trouble killing penalties"], st("pk_pct")))
     if rk("pen_taken60") >= N - 4:
-        s.append(f"They take a lot of penalties ({ordinal(rk('pen_taken60'))} in discipline).")
-    return " ".join(s[:4])
+        b.append(Beat("disc", 5, -1, (), ["they take too many penalties", "discipline has been an issue"], st("pen_taken60")))
+    elif rk("pen_taken60") <= 4:
+        b.append(Beat("disc", 4.6, 1, (), ["they stay out of the box"], st("pen_taken60")))
+    if len(b) < 2:
+        b.append(_tense(bestworst([(rank_p(rk(k), N), w, st(k)[0]) for k, w in {"o_hd60": "protecting the slot", "ca60_5": "limiting shots", "pk_pct": "on the penalty kill", "sv_pct": "in net"}.items()], v, b)))
+    x = weave(v, verdict, b, fillers(name, name), 4, st("xga60_5", "ga_gp", "sv_pct", "o_hd60", "pk_pct", "ca60_5"), open_with=0)
+    return {"text": x["text"], "stats": x["stats"]}
 
 
-def how_to_beat(S, R, t, name):
-    r, rk, N = S.loc[t], (lambda k: R[k][t]), len(S)
-    cand = [
-        ("o_hd60", f"Get to the net. They allow {r['o_hd60']:.1f} high-danger chances per 60 ({ordinal(rk('o_hd60'))})."),
-        ("o_rush60", f"Attack in transition. They give up {r['o_rush60']:.1f} rush chances per 60 ({ordinal(rk('o_rush60'))})."),
-        ("ca60_5", f"Shoot early and often. They allow {r['ca60_5']:.1f} shot attempts per 60 at 5-on-5 ({ordinal(rk('ca60_5'))})."),
-        ("gsax60", f"Test the goalie. Their goaltending is {ordinal(rk('gsax60'))} in goals saved above expected ({r['gsax60']:+.2f} per 60)."),
-        ("pen_taken60", f"Draw penalties. They take {r['pen_taken60']:.2f} per 60 ({ordinal(rk('pen_taken60'))}), and their PK kills {pc(r['pk_pct'])}."),
-        ("pk_pct", f"Make the power play count: their penalty kill is {ordinal(rk('pk_pct'))} ({pc(r['pk_pct'])})."),
-        ("cf60_5", f"Keep the puck. They generate only {r['cf60_5']:.1f} attempts per 60 ({ordinal(rk('cf60_5'))}), so possession starves them."),
-        ("quality", f"Let them shoot from distance. Their xG per attempt is {ordinal(rk('quality'))}, so protect the slot and live with perimeter shots."),
-        ("pp_pct", f"Play physical without fear: their power play is {ordinal(rk('pp_pct'))} ({pc(r['pp_pct'])}), so a penalty costs less than usual."),
-    ]
-    out = [txt for k, txt in sorted(cand, key=lambda c: -R[c[0]][t]) if R[k][t] >= N - 9][:3]
-    return out or ["There's no glaring hole. Win the 5-on-5 shot battle and get a save or two."]
+def how_to_beat(S, R, t, name, v):
+    N = len(S)
+    cand = {
+        "o_hd60": ["Get to the net. They have trouble keeping people out of the slot.", "Crash the crease. Bodies in front have caused them problems all season."],
+        "o_rush60": ["Attack in transition. They get caught up ice.", "Move it up quickly. They're at their worst defending the rush."],
+        "ca60_5": ["Shoot early and often. They let teams fire away.", "Keep the pucks coming. They don't do much to slow down shot volume."],
+        "gsax60": ["Test the goalie. The saves haven't been there.", "Put pucks on net, even the ordinary ones. Some have been going in."],
+        "pen_taken60": ["Make them chase. They'll take a penalty sooner or later.", "Keep your feet moving and draw the call. They take plenty."],
+        "pk_pct": ["Make the power play count. Their penalty kill has been shaky.", "Win a power play and be patient with it. Their kill gives up looks."],
+        "cf60_5": ["Hang on to the puck. They don't generate many shots as it is.", "Play in their end. They need a lot of zone time to threaten anyone."],
+        "quality": ["Let them shoot from distance. Protect the slot and live with the rest."],
+        "pp_pct": ["Play physical. Their power play hasn't made teams pay."],
+    }
+    out = [{"text": v.pick(cand[k]), "stats": [_stat(S, R, k, t)]} for k in sorted(cand, key=lambda k: -R[k][t]) if R[k][t] >= N - 9 and S[k].notna()[t]][:3]
+    return out or [{"text": "There's no glaring hole. Win the 5-on-5 shot battle and get a save or two.", "stats": [_stat(S, R, "xg_pct5", t)]}]
 
 
 PHASES = [
@@ -206,60 +260,46 @@ def matchups(S, R, M, t, names, n=5):
 
 def scouting(S, R, M, t, the, names):
     good, bad = strengths_weaknesses(S, R, t)
-    return {"offense": offense_identity(S, R, t, the[t]), "defense": defense_identity(S, R, t, the[t]),
-            "strengths": good, "weaknesses": bad, "beat": how_to_beat(S, R, t, the[t]), "matchups": matchups(S, R, M, t, names)}
+    said = set()
+    return {"offense": offense_identity(S, R, t, the[t], Voice(t + "o", said)), "defense": defense_identity(S, R, t, the[t], Voice(t + "d", said)),
+            "strengths": good, "weaknesses": bad, "beat": how_to_beat(S, R, t, the[t], Voice(t + "b", said)), "matchups": matchups(S, R, M, t, names)}
 
 
-PV = {
-    "xgf60_5": ("xga60_5", "creating chances at 5-on-5", "5-on-5 chance creation", "limiting chances", "chance suppression",
-                "so the looks should be there", "so chances will be hard to come by"),
-    "hd60": ("o_hd60", "getting to the net", "net-front offense", "protecting the slot", "slot defense",
-             "so expect traffic and rebounds", "so they'll have to win the battles in front"),
-    "rush60": ("o_rush60", "attacking off the rush", "rush offense", "defending the rush", "rush defense",
-               "so odd-man rushes should come", "so the rush may not be there"),
-    "sh_pct": ("sv_pct", "finishing", "finishing", "goaltending", "goaltending",
-               "so their shooters should find twine", "so they'll need to beat a hot goalie"),
-    "pp_pct": ("pk_pct", "the power play", "power play", "the penalty kill", "penalty kill",
-               "so special teams could decide it", "so the power play may not bail them out"),
-    "xga60_5": ("xgf60_5", "limiting chances", "chance suppression", "creating chances", "chance creation",
-                "so goals should be scarce", "so it'll take structure to keep this close"),
-    "gsax60": ("finish60", "goaltending", "goaltending", "finishing", "finishing",
-               "so the goalie can steal it", "so the goalie will be tested"),
-    "pk_pct": ("pp_pct", "killing penalties", "penalty kill", "the power play", "power play",
-               "so penalties shouldn't hurt much", "so staying out of the box matters"),
+# unit: (the opponent's answer to it, plain name, phrases when good, phrases when bad)
+UNITS = {
+    "xgf60_5": ("xga60_5", "5-on-5 offense", ["create a lot at 5-on-5", "drive play and generate chances"], ["don't create much at 5-on-5", "have trouble generating chances"]),
+    "hd60": ("o_hd60", "getting to the net", ["get to the front of the net", "live around the crease"], ["rarely get to the front of the net", "do most of their shooting from the outside"]),
+    "rush60": ("o_rush60", "the rush", ["are dangerous off the rush", "strike quickly in transition"], ["don't get much off the rush", "are quiet in transition"]),
+    "sh_pct": ("sv_pct", "finishing", ["bury their chances", "finish what they create"], ["haven't been finishing their chances", "have gone cold around the net"]),
+    "pp_pct": ("pk_pct", "the power play", ["have a dangerous power play", "make teams pay on the power play"], ["have a power play that isn't scaring anyone", "don't get much from the power play"]),
+    "xga60_5": ("xgf60_5", "limiting chances", ["don't give up many chances", "keep things quiet in their own end"], ["give up too many chances", "spend too much time in their own end"]),
+    "o_hd60": ("hd60", "protecting the slot", ["protect the slot", "keep the front of the net clear"], ["let teams get to the net", "leave the slot open"]),
+    "o_rush60": ("rush60", "defending the rush", ["defend the rush well", "don't get caught up ice"], ["give up too much off the rush", "get caught up ice"]),
+    "sv_pct": ("sh_pct", "goaltending", ["have been getting saves", "have been strong in net"], ["haven't been getting enough saves", "have been shaky in net"]),
+    "gsax60": ("finish60", "goaltending", ["have been getting big saves", "have goalies who are stealing goals"], ["haven't been getting enough saves", "have been let down by their goaltending"]),
+    "finish60": ("gsax60", "finishing", ["finish better than their chances suggest", "bury their looks"], ["haven't been finishing their chances", "have left goals on the table"]),
+    "pk_pct": ("pp_pct", "the penalty kill", ["kill penalties well", "have a stingy penalty kill"], ["have trouble killing penalties", "have a leaky penalty kill"]),
+}
+# what follows when a unit meets a weak answer, and a strong one
+THEN = {
+    "xgf60_5": (["the chances should be there", "expect them to have the puck a lot"], ["chances could be hard to come by", "it may take a greasy goal or two"]),
+    "hd60": (["expect traffic and rebounds", "it could get busy around that crease"], ["they'll have to win battles in front to get anything", "a lot of shots may come from distance"]),
+    "rush60": (["odd-man rushes should come", "one bad pinch could end up in the net"], ["they may have to grind for their looks", "the easy ones in transition may not be there"]),
+    "sh_pct": (["a few should go in", "it could be a long day for the goalie"], ["they'll need to beat a hot goalie", "one goal could feel like three"]),
+    "pp_pct": (["special teams could decide it", "one trip to the box could be costly"], ["the power play may not bail them out", "they'll have to do it at even strength"]),
+    "xga60_5": (["goals should be scarce", "it could be a quiet game at that end"], ["it'll take structure to keep this close", "they could be hemmed in for long stretches"]),
+    "gsax60": (["the goalie could steal it", "it'll take something special to score"], ["the goalie is going to be tested", "they'll need better in net than they've been getting"]),
+    "pk_pct": (["penalties shouldn't hurt much", "they can afford a trip to the box"], ["staying out of the box matters", "a parade to the penalty box would be trouble"]),
 }
 
 
-def preview(S, R, t, o, the):
+def preview(S, R, t, o, the, said=None):
     N = len(S)
-    nm, on = the[t], the[o]
-    items = sorted(PV, key=lambda k: R[k][t])
-    strong = [k for k in items if R[k][t] <= 10][:2]
-    weak = [k for k in items[::-1] if R[k][t] >= N - 9][:2]
-    rk = lambda k, x: ordinal(R[k][x])
-    if strong:
-        k = strong[0]
-        orank = R[PV[k][0]][o]
-        s = f"{cap(nm)} are at their best {PV[k][1]} ({rk(k, t)})" + (f" and {PV[strong[1]][1]} ({rk(strong[1], t)})" if len(strong) > 1 else "") + "."
-        if orank >= N - 9:
-            s += f" That's the matchup to watch: {on} rank {ordinal(orank)} in {PV[k][4]}, {PV[k][5]}."
-        elif orank <= 10:
-            s += f" It's strength on strength, though: {on} are {ordinal(orank)} in {PV[k][3]}, {PV[k][6]}."
-        else:
-            s += f" {cap(on)} are middle of the pack in {PV[k][4]} ({ordinal(orank)})."
-    else:
-        b = items[:2]
-        s = f"Nothing {nm} do is elite, but their best traits are {PV[b[0]][1]} ({rk(b[0], t)}) and {PV[b[1]][1]} ({rk(b[1], t)})."
-    if weak:
-        k = weak[0]
-        orank = R[PV[k][0]][o]
-        w = f"The concern is {PV[k][2]} ({rk(k, t)})" + (f", along with {PV[weak[1]][2]} ({rk(weak[1], t)})" if len(weak) > 1 else "") + "."
-        if orank <= 10:
-            w += f" {cap(on)} are built to exploit it ({ordinal(orank)} in {PV[k][3]})."
-        elif orank >= N - 9:
-            w += f" The good news: {on} rank {ordinal(orank)} in {PV[k][3]}, so it may not get exposed."
-        else:
-            w += f" {cap(on)} rank {ordinal(orank)} in {PV[k][3]}, so expect them to test it."
-    else:
-        w = f"There aren't many holes to pick at. The closest thing is {PV[items[-1]][2]} ({rk(items[-1], t)})."
-    return {"strengths": s, "weaknesses": w}
+    def item(k):
+        ok, noun, good, bad = UNITS[k]
+        return {"noun": noun, "good": good, "bad": bad, "vgood": UNITS[ok][2], "vbad": UNITS[ok][3], "edge": THEN[k][0], "risk": THEN[k][1],
+                "r": R[k][t], "ro": R[ok][o], "n": N, "stats": [_stat(S, R, k, t, t), _stat(S, R, ok, o, o)]}
+    items = sorted(THEN, key=lambda k: R[k][t])
+    strong = [item(k) for k in items if R[k][t] <= 10][:2]
+    weak = [item(k) for k in items[::-1] if R[k][t] >= N - 9][:2]
+    return preview_text(the[t], the[o], strong, weak, [item(k) for k in items[:2]], item(items[-1]), Voice(t + o, said))

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 import predict
+from prose import Voice
 from common import season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from . import analysis, fetch, fourth, luck, narrative, profile as pf, player_stats as ps, plays, rye, team_stats as ts
 from .teams import as_json as teams_json
@@ -322,24 +323,27 @@ def _players_for(V, gid, team, roster):
     out = {}
     nm = lambda r: roster.get(r["pid"], {}).get("name") or r["name"]
     P = V["players"]
+    pc = lambda name, k, r: (P[name]["pct"].get(k) or {r.name: None})[r.name]
     df = P["passing"]["df"]
     sub = df[(df["game_id"] == gid) & (df["team"] == team)]
     if len(sub):
         r = sub.loc[sub["att"].idxmax()]
         out["qb"] = {"name": nm(r), "att": int(r["att"]), "cmp_att": r["cmp_att"], "yds": int(r["pass_yds"]), "td": int(r["td"]),
                      "int": int(r["int"]), "epa_play": float(r["epa_play"]), "cpoe": None if pd.isna(r["cpoe"]) else float(r["cpoe"]),
-                     "sacks": int(r.get("sacks") or 0)}
+                     "sacks": int(r.get("sacks") or 0), "p_epa": pc("passing", "epa_play", r), "p_cpoe": pc("passing", "cpoe", r)}
     df = P["rushing"]["df"]
     sub = df[(df["game_id"] == gid) & (df["team"] == team)]
     if len(sub):
         r = sub.loc[sub["rush"].idxmax()]
         if not out.get("qb") or nm(r) != out["qb"]["name"]:
-            out["rb"] = {"name": nm(r), "rush": int(r["rush"]), "yds": int(r["rush_yds"]), "roye": None if pd.isna(r["roye"]) else float(r["roye"])}
+            out["rb"] = {"name": nm(r), "rush": int(r["rush"]), "yds": int(r["rush_yds"]), "roye": None if pd.isna(r["roye"]) else float(r["roye"]),
+                         "p_yds": pc("rushing", "rush_yds", r), "p_roye": pc("rushing", "roye", r)}
     df = P["receiving"]["df"]
     sub = df[(df["game_id"] == gid) & (df["team"] == team)]
     if len(sub):
         r = sub.loc[sub["epa"].idxmax()]
-        out["wr"] = {"name": nm(r), "rec": int(r["rec"]), "yds": int(r["rec_yds"]), "tgt": int(r["tgt"]), "epa": float(r["epa"])}
+        out["wr"] = {"name": nm(r), "rec": int(r["rec"]), "yds": int(r["rec_yds"]), "tgt": int(r["tgt"]), "epa": float(r["epa"]),
+                     "p_yds": pc("receiving", "rec_yds", r), "p_epa": pc("receiving", "epa", r)}
     return out
 
 
@@ -352,7 +356,7 @@ def _story(V, gid, teams, score, names, roster, week):
         if i is None or j is None:
             return None
         F[t] = {"name": (CFG.get("the") or {}).get(t, "the " + names[t]), "nick": names[t], "pts": int(score[k]), "tg": tg.loc[i].to_dict(),
-                "ppd_p": tpct["ppd"][i] if "ppd" in tpct else None,
+                "tp": {k_: x[i] for k_, x in tpct.items()}, "ppd_p": tpct["ppd"][i] if "ppd" in tpct else None,
                 "off": G["off"].loc[j].to_dict(), "off_p": G["score"].loc[j].to_dict(),
                 "havoc_p": tpct["havoc"][i] if "havoc" in tpct else None,
                 "pre_off": pf.pregame(G, t, week, "off"), "pre_def": pf.pregame(G, t, week, "def"),
@@ -360,18 +364,21 @@ def _story(V, gid, teams, score, names, roster, week):
     a, h = teams
     order = [a, h] if score[0] >= score[1] else [h, a]
     opp = {a: h, h: a}
-    used = []
+    if F[a]["name"] == F[h]["name"]:  # college: two teams with one nickname
+        for t in teams:
+            F[t]["name"] = names[t]
+    used, said = set(), set()  # quotes and phrasings already used in this game
 
-    def item(text, themes, seed):
-        if not text:
-            return None
-        q = narrative.quote_for(text, themes, seed, used)
-        used.append(q)
-        return {"text": text, "quote": q}
+    def item(write, t, side):
+        x = write(F[t], F[opp[t]], Voice(gid + t + side, said))
+        if x:
+            x["quote"] = narrative.quote_for(x.pop("keys"), side, gid + t + side, used)
+            used.add(x["quote"])
+        return x
 
-    return {"key": narrative.key_story(F, teams, score),
-            "offense": [x for x in (item(narrative.offense_paragraph(F[t], F[opp[t]]), narrative.OFF_THEMES, gid + t + "o") for t in order) if x],
-            "defense": [x for x in (item(narrative.defense_paragraph(F[t], F[opp[t]]), narrative.DEF_THEMES, gid + t + "d") for t in order) if x]}
+    return {"key": narrative.key_story(F, teams, score, Voice(gid + "k", said)),
+            "offense": [x for x in (item(narrative.offense_paragraph, t, "o") for t in order) if x],
+            "defense": [x for x in (item(narrative.defense_paragraph, t, "d") for t in order) if x]}
 
 
 def _luck(V, gid, teams, score, model, nonoff):
@@ -715,7 +722,10 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
     for _, g in sched[sched["home_score"].isna()].iterrows():
         a_, h_ = g["away_team"], g["home_team"]
         if a_ in SP["all"]["off"].index and h_ in SP["all"]["off"].index:
-            pv[g["game_id"]] = {a_: analysis.preview(SP["all"], a_, h_, the), h_: analysis.preview(SP["all"], h_, a_, the)}
+            nm, said = the, set()
+            if the[a_] == the[h_]:  # college: two teams with one nickname
+                nm = names
+            pv[g["game_id"]] = {a_: analysis.preview(SP["all"], a_, h_, nm, said), h_: analysis.preview(SP["all"], h_, a_, nm, said)}
     write_json(os.path.join(base, "previews.json"), pv)
     write_json(os.path.join(base, "teams.json"), {"through": label(int(tg["week"].max())),
                                                   "teams": teams_out})

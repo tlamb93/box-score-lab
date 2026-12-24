@@ -1,5 +1,5 @@
 import { esc, fmt, chip, ord } from '../format.js';
-import { pairTeams, get, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw, formStrip, standLine } from '../ui.js';
+import { pairTeams, get, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw, formStrip, standLine, writeup, statChips, picker } from '../ui.js';
 import { options, explorer } from './fourth.js';
 import { spark, edgeBar } from '../collapse.js';
 
@@ -23,6 +23,7 @@ export async function game(ctx, id) {
   const P = pid => H.player(sport, season, pid);
   const nm = t => T[t]?.name ?? t;
   const pool = `team-games through ${g.week_label}${neutral ? ' (neutral)' : ''}`;
+  const spool = `all games through ${g.week_label}`;
   const ppool = `qualifying player-games through ${g.week_label}${neutral ? ' (neutral)' : ''}`;
 
   const teamHead = `<tr><th class="lbl"></th>${g.teams.map(t => `<th>${badge(t, T)}</th>`).join('')}</tr>`;
@@ -30,8 +31,7 @@ export async function game(ctx, id) {
   const compare = sec => `
     <section class="card" id="${sec.id}">
       <h2>${esc(sec.title)}</h2>
-      ${story[sec.id] && !neutral ? [].concat(story[sec.id]).map(x => typeof x === 'string' ? `<p class="lede">${esc(x)}</p>`
-        : `<p class="lede">${esc(x.text)}</p>${x.quote ? `<blockquote class="qt"><p>“${esc(x.quote)}”</p><span>The takeaway</span></blockquote>` : ''}`).join('') : ''}
+      ${story[sec.id] && !neutral ? [].concat(story[sec.id]).map(x => `${writeup(x, T, spool)}${x.quote ? `<blockquote class="qt"><p>“${esc(x.quote)}”</p><span>The takeaway</span></blockquote>` : ''}`).join('') : ''}
       <table class="cmp"><thead>${teamHead}</thead><tbody>${sec.rows.map(r =>
         `<tr><td class="lbl ${r.indent ? 'ind' : ''}">${esc(r.label)}</td>${r.cells.map(c => `<td>${chip(c, r.fmt, meta(r.label, pool, { med: r.med, n: r.n }))}</td>`).join('')}</tr>`).join('')}</tbody></table>
       ${sec.note ? `<p class="note">${esc(sec.note)}</p>` : ''}
@@ -75,23 +75,30 @@ export async function game(ctx, id) {
   if (L) {
     const win = as === hs ? null : as > hs ? 0 : 1;
     const wp = win == null ? null : L.win_prob[win];
-    const verdict = win == null ? 'A tie.' :
-      `${esc(nm(g.teams[win]))} ${wp >= 0.75 ? 'earned this one' : wp >= 0.5 ? 'deserved to win, if not by this much' : wp >= 0.25 ? 'got some help from luck' : 'stole one'}: they win ${Math.round(wp * 100)}% of games played like this.`;
+    const say = picker(id + 'luck');
+    const W = win == null ? '' : `The ${esc(nm(g.teams[win]))}`, O = win == null ? '' : `the ${esc(nm(g.teams[1 - win]))}`;
+    const verdict = win == null ? 'A tie.' : say(
+      wp >= 0.75 ? [`${W} earned this one.`, `No asterisk here. ${W} were the better team.`, `${W} would win this game most times you replayed it.`, `Luck had nothing to do with it. ${W} deserved the win.`]
+        : wp >= 0.5 ? [`${W} deserved to win, though it was closer than you might think.`, `The right team won, but not by a mile.`, `${W} had a small edge in how the game was played, and it held up.`, `Replay it and ${W.replace('The', 'the')} still come out ahead more often than not.`]
+          : wp >= 0.25 ? [`${W} got some help from luck.`, `A few bounces the other way and ${O} win this.`, `${W} won, but ${O} did a little more to deserve it.`, `The breaks went to ${W.replace('The', 'the')}.`]
+            : [`${W} stole one.`, `${W} got away with it. ${O[0].toUpperCase() + O.slice(1)} win this game most of the time.`, `By the way it was played, ${O} should have won.`, `Call this one a gift for ${W.replace('The', 'the')}.`]);
     const facts = g.teams.map((t, k) => {
+      if (L.facts?.[k]?.text) { const x = L.facts[k]; return `<li>${badge(t, T, 'sm')}<div><span>${esc(x.text[0].toUpperCase() + x.text.slice(1))}.</span>${statChips(x.stats, T, spool)}</div></li>`; }
       if (L.facts) return `<li>${badge(t, T, 'sm')}<span>${esc(L.facts[k] ? L.facts[k][0].toUpperCase() + L.facts[k].slice(1) : 'No notable breaks either way')}.</span></li>`;
       const x = L.teams[k], f = [];
-      if (x.fum) f.push(`${x.fum} fumble${x.fum > 1 ? 's' : ''}, ${x.fum_lost} lost (about half are lost on average)`);
+      if (x.fum) f.push(x.fum === 1 ? `they fumbled once and ${x.fum_lost ? 'lost it' : 'got it back'}` : `they fumbled ${x.fum} times and lost ${x.fum_lost === 0 ? 'none' : x.fum_lost === x.fum ? 'all of them' : x.fum_lost}`);
       if (x.nonoff) f.push(`${x.nonoff} points scored by the defense or special teams`);
-      if (x.opp_fg_miss) f.push(`opponent missed ${x.opp_fg_miss} field goal${x.opp_fg_miss > 1 ? 's' : ''}`);
-      if (x.opp_xp_miss) f.push(`opponent missed ${x.opp_xp_miss} extra point${x.opp_xp_miss > 1 ? 's' : ''}`);
-      if (Math.abs(x.to_epa_net) >= 2) f.push(`${fmt(x.to_epa_net, 'signed1')} expected points from turnovers`);
-      return `<li>${badge(t, T, 'sm')}<span>${f.length ? esc(f.join('; ')) : 'No notable breaks either way'}.</span></li>`;
+      if (x.opp_fg_miss) f.push(`the other side missed ${x.opp_fg_miss > 1 ? x.opp_fg_miss + ' field goals' : 'a field goal'}`);
+      if (x.opp_xp_miss) f.push(`the other side missed ${x.opp_xp_miss > 1 ? x.opp_xp_miss + ' extra points' : 'an extra point'}`);
+      if (Math.abs(x.to_epa_net) >= 2) f.push(`turnovers ${x.to_epa_net > 0 ? 'handed them' : 'cost them'} about ${Math.abs(x.to_epa_net).toFixed(0)} expected points`);
+      const txt = f.length ? f.join(', and ') : say(['no notable breaks either way', 'nothing lucky or unlucky to speak of', 'no real breaks for or against']);
+      return `<li>${badge(t, T, 'sm')}<span>${esc(txt[0].toUpperCase() + txt.slice(1))}.</span></li>`;
     }).join('');
     luck = `<section class="card" id="luck"><h2>Luck Meter</h2>
       <div class="csum">${g.teams.map((t, k) => `<span class="ci">${badge(t, T, 'sm')} <span class="dim">expected</span> <b>${L.expected[k].toFixed(1)}</b> <span class="dim">actual</span> <b>${g.score[k]}</b></span>`).join('')}${win != null ? `<br><span class="dim">${esc(nm(g.teams[win]))} win ${Math.round(wp * 100)}% of games played like this</span>` : ''}</div>
       <div class="lk">${g.teams.map((t, k) => `<div class="lkt">${badge(t, T)}<div><span class="dim">Expected</span><b>${L.expected[k].toFixed(1)}</b></div><div><span class="dim">Actual</span><b>${g.score[k]}</b></div><div><span class="dim">Diff</span><b class="${g.score[k] - L.expected[k] >= 0 ? 'ok' : 'no'}">${fmt(g.score[k] - L.expected[k], 'signed1')}</b></div></div>`).join('')}</div>
       <div class="wpbar" role="img" aria-label="Post-game win expectancy"><span style="width:${(L.win_prob[0] * 100).toFixed(1)}%;background:${esc(T[a]?.color)}">${a} ${Math.round(L.win_prob[0] * 100)}%</span><span style="width:${(L.win_prob[1] * 100).toFixed(1)}%;background:${esc(T[h]?.color)}">${h} ${Math.round(L.win_prob[1] * 100)}%</span></div>
-      <p class="lede">${verdict}</p>
+      <p class="lede ws">${verdict}</p>${win == null ? '' : statChips([{ l: 'Expected wins, games like this', v: wp, f: 'pct', p: Math.round(wp * 100) }], T, spool)}
       <ul class="lf">${facts}</ul>
       <p class="note">${esc(S.luckNote)}</p></section>`;
   }
@@ -131,8 +138,8 @@ export async function game(ctx, id) {
     ${g.notable?.length ? '<a href="#notable" data-j>Notable</a>' : ''}${!V.team_sections.some(x => x.id === 'offensive') && g.story ? '<a href="#story" data-j>Story</a>' : ''}${g.wp?.length ? '<a href="#wp" data-j>Win prob.</a>' : ''}${L ? '<a href="#luck" data-j>Luck</a>' : ''}${FP ? '<a href="#fingerprint" data-j>Fingerprint</a>' : ''}${g.top?.wp?.length ? '<a href="#top" data-j>Top plays</a>' : ''}${V.team_sections.map(s => `<a href="#${s.id}" data-j>${esc(JUMP[s.id] || s.title)}</a>`).join('')}${V.breakdowns.length ? '<a href="#splits" data-j>Splits</a>' : ''}
     ${S.playerSections.map(s => `<a href="#${s.key}" data-j>${s.title}</a>`).join('')}${g.fourth.length ? '<a href="#fourth" data-j>4th downs</a>' : ''}
   </nav>
-  ${g.story?.key && !state.neutral ? `<section class="card" id="decided"><h2>How It Was Decided</h2><p class="lede">${esc(g.story.key)}</p></section>` : ''}
-  ${!V.team_sections.some(x => x.id === 'offensive') && g.story && !neutral ? `<section class="card" id="story"><h2>Game Story</h2>${[['offense', 'Offense'], ['defense', 'Defense']].map(([k, l]) => `<h3 class="sh">${l}</h3>` + [].concat(g.story[k] || []).map(x => `<p class="lede">${esc(x.text)}</p>${x.quote ? `<blockquote class="qt"><p>“${esc(x.quote)}”</p><span>The takeaway</span></blockquote>` : ''}`).join('')).join('')}</section>` : ''}
+  ${g.story?.key && !state.neutral ? `<section class="card" id="decided"><h2>How It Was Decided</h2>${writeup(g.story.key, T, spool)}</section>` : ''}
+  ${!V.team_sections.some(x => x.id === 'offensive') && g.story && !neutral ? `<section class="card" id="story"><h2>Game Story</h2>${[['offense', 'Offense'], ['defense', 'Defense']].map(([k, l]) => `<h3 class="sh">${l}</h3>` + [].concat(g.story[k] || []).map(x => `${writeup(x, T, spool)}${x.quote ? `<blockquote class="qt"><p>“${esc(x.quote)}”</p><span>The takeaway</span></blockquote>` : ''}`).join('')).join('')}</section>` : ''}
   ${notable}
   ${g.wp?.length ? `<section class="card" id="wp">
     <h2>Win Probability</h2>

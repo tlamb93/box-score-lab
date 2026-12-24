@@ -282,6 +282,25 @@ export function drawRadar(el, w, { axes, series, groups = [] }) {
 export const fpLegend = S => S.fpGroups ? `<p class="fpl">${S.fpGroups.map(g => `<span><i style="background:${g.color}"></i><b>${esc(g.name)}</b> ${esc(g.where)}</span>`).join('')}</p>
   <p class="note">${esc(S.fpGuide)}</p>` : '';
 
+/* ---------- write-ups: a paragraph with its supporting numbers under it ----------
+   x is {text, stats} from the pipeline (or a bare string in older data).
+   Each stat is {l: label, v, f: format, p: percentile, r: rank, t: team}, or
+   {l, f, c: [{t, v, p}, ...]} when it compares both teams. */
+export function statChips(stats, T, pool) {
+  if (!stats?.length) return '';
+  const cell = (c, x) => chip(c, x.f, { label: x.l, pool: pool || 'all teams this season' });
+  return `<ul class="sc" aria-label="Supporting stats">${stats.filter(Boolean).map(x => `<li><span class="scl">${x.t ? badge(x.t, T, 'sm') + ' ' : ''}${esc(x.l)}</span>${x.c
+    ? x.c.map(c => `<span class="scp">${badge(c.t, T, 'sm')}${cell(c, x)}</span>`).join('') : cell(x, x)}${x.r ? `<span class="rank">#${x.r}</span>` : ''}</li>`).join('')}</ul>`;
+}
+export function writeup(x, T, pool, lead = '') {
+  if (!x) return '';
+  const o = typeof x === 'string' ? { text: x } : x;
+  return `<p class="lede${o.stats?.length ? ' ws' : ''}">${lead}${esc(o.text)}</p>${statChips(o.stats, T, pool)}`;
+}
+// steady wording: the same key always picks the same option
+export const picker = key => { let h = 2166136261; for (const c of String(key)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return opts => { h = (Math.imul(h, 1103515245) + 12345) >>> 0; return opts[(h >>> 12) % opts.length]; }; };
+
 /* ---------- season story: margin bars + EPA lines ---------- */
 export function drawSeason(el, w, { games, color, rate, label = g => 'Wk ' + g.week, axis = g => g.week }) {
   const RT = rate || { lo: -0.3, hi: 0.3, ticks: [-0.2, 0, 0.2], fmt: 'epa', mid: 0 };

@@ -14,8 +14,9 @@ import pandas as pd
 
 import predict
 from common import nhl_standings, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
-from ..nba.story import cap, ordinal
-from . import data as D, flow, scout, stats as st
+from prose import Voice, count, stat
+from ..nba.story import ordinal
+from . import data as D, flow, scout, stats as st, story
 from .teams import TEAMS
 
 SPORT = {"id": "nhl", "name": "NHL"}
@@ -212,8 +213,8 @@ def build(season, out_dir, cache_dir, refresh=False):
             "periods": {"n": 3, "len": 1200, "ot": ot_len, "total": total, "label": "P"},
             "wp": wp, "top": {"wp": top}, "fourth": [],
             "variants": {"all": _game_variant(tg, TP, MED, idx, teams, gid, dy, sk_by.get(gid), gl_by.get(gid), PP, PMED, GP, GMED)},
-            "story": _story(tg, idx, teams, score, the, sk_by.get(gid), gl_by.get(gid), so_),
-            "luck": _luck(tg, idx, teams, gl_by.get(gid)),
+            "story": _story(tg, idx, teams, score, the, sk_by.get(gid), gl_by.get(gid), so_, TP, PP, GP, gid),
+            "luck": _luck(tg, TP, GP, idx, teams, gl_by.get(gid)),
             "notable": notable.get(gid, []),
             "form": {t: form(t, dy) for t in teams},
             "standings": {t: stand_on(dy).get(t) for t in teams},
@@ -294,7 +295,8 @@ def build(season, out_dir, cache_dir, refresh=False):
         for g in dd:
             if g["preview"] and g["away"] in S.index and g["home"] in S.index:
                 a_, h_ = g["away"], g["home"]
-                pv[g["id"]] = {a_: scout.preview(S, R, a_, h_, the), h_: scout.preview(S, R, h_, a_, the),
+                said = set()
+                pv[g["id"]] = {a_: scout.preview(S, R, a_, h_, the, said), h_: scout.preview(S, R, h_, a_, the, said),
                                "form": {t: form(t, day_of[g["id"].split("_")[-1]]) for t in (a_, h_)}}
             if g["id"] in preds:
                 pv.setdefault(g["id"], {})["pred"] = preds[g["id"]]
@@ -403,78 +405,51 @@ def _goalie_line(g):
     return r
 
 
-def _luck(tg, idx, teams, gl):
+def _luck(tg, TP, GP, idx, teams, gl):
     xs = [float(tg.at[i, "xgf"]) for i in idx]
     pa, ph = flow._pois(xs[0], 20), flow._pois(xs[1], 20)
     win_a = sum(x * y for i, x in enumerate(pa) for j, y in enumerate(ph) if i > j)
     tie = sum(x * y for i, x in enumerate(pa) for j, y in enumerate(ph) if i == j)
     wa = win_a + tie / 2
-    facts = []
+    facts, said = [], set()
     for k, i in enumerate(idx):
         r = tg.loc[i]
-        f = [f"scored {int(r['gf'])} on {r['xgf']:.1f} expected goals ({int(r['gf'])} of {int(r['sf'])} shots, {r['sh_pct'] * 100:.1f}%)"
-             if r["sf"] else f"scored {int(r['gf'])} on {r['xgf']:.1f} expected goals"]
+        say = Voice(f"{r['gid']}{r['team']}luck", said)
+        d, gf = float(r["gf"] - r["xgf"]), count(int(r["gf"]), "goal")
+        f = say.pick([f"made the most of it, with {gf} from chances worth about {r['xgf']:.1f}", f"scored more than the looks were worth, with {gf} on {r['xgf']:.1f} expected"] if d >= 1
+                     else [f"had chances worth about {r['xgf']:.1f} goals and got {gf} out of them", f"deserved better than {gf} from what they created"] if d <= -1
+                     else ["scored about what their chances were worth", f"got a fair return, with {gf} from the looks they had"])
+        fs = [stat("Goals", int(r["gf"]), "int", TP["gf"][i]), stat("Goals above exp.", d, "signed2", TP["gax"][i]), stat("Shooting %", float(r["sh_pct"]), "pct1", TP["sh_pct"][i])]
         g = _goalie_line(gl[gl["team"] == teams[k]] if gl is not None else None)
         if g is not None:
-            f.append(f"{g['name']} saved {int(g['sv'])} of {int(g['sa'])}, {_sg(g['gsax'])} goals saved above expected")
-        facts.append("; ".join(f))
+            x = g["gsax"]
+            f += (f", while {g['name']} took a goal or more off the board" if x >= 1 else f", while {g['name']} let in more than expected" if x <= -1 else f", while {g['name']} was about average in net")
+            fs.append(stat(f"{g['name'].split(' ', 1)[-1]} GSAx", float(x), "signed2", GP["gsax"][g.name]))
+        facts.append({"text": f, "stats": [x for x in fs if x]})
     return {"expected": [round(x, 1) for x in xs], "win_prob": [round(wa, 3), round(1 - wa, 3)], "facts": facts, "teams": [{}, {}]}
 
 
-def _story(tg, idx, teams, score, the, sk, gl, so):
-    a, h = teams
+def _story(tg, idx, teams, score, the, sk, gl, so, TP, PP, GP, gid):
     w = 0 if score[0] > score[1] else 1
-    W, L = teams[w], teams[1 - w]
-    iw, il = idx[w], idx[1 - w]
-    rw, rl = tg.loc[iw], tg.loc[il]
-    how = " in a shootout" if so else " in overtime" if tg.at[iw, "ot"] else ""
-    s = [f"{cap(the[W])} beat {the[L]} {max(score)}–{min(score)}{how}."]
-    xw, xl = rw["xgf"], rl["xgf"]
-    gw = _goalie_line(gl[gl["team"] == W]) if gl is not None else None
-    if xw >= xl + 0.75:
-        s.append(f"They earned it, winning the expected-goals battle {xw:.1f}–{xl:.1f} and outshooting them {int(rw['sf'])}–{int(rl['sf'])}.")
-    elif xl >= xw + 0.75:
-        why = (f"{gw['name']} ({int(gw['sv'])} saves, {_sg(gw['gsax'])} goals saved above expected)" if gw is not None and gw["gsax"] >= 0.8
-               else "finishing" if rw["gax"] > 0.8 else "a few bounces")
-        s.append(f"They were outplayed on paper ({xw:.1f}–{xl:.1f} in expected goals) and won it on {why}.")
-    else:
-        s.append(f"Expected goals were close ({xw:.1f}–{xl:.1f}), so the finishing and the goaltending decided it.")
-    if sk is not None and len(sk):
-        star = sk.sort_values("xgs", ascending=False).iloc[0]
-        bits = [f"{int(star['g'])} goal{'s' if star['g'] != 1 else ''}" if star["g"] else "", f"{int(star['a'])} assist{'s' if star['a'] != 1 else ''}" if star["a"] else ""]
-        bits = " and ".join(b for b in bits if b)
-        if bits:
-            s.append(f"{star['name']} led the way with {bits}.")
-    if rw["ppg"] >= 2 or rl["ppg"] >= 2:
-        t = W if rw["ppg"] >= rl["ppg"] else L
-        r = rw if t == W else rl
-        s.append(f"Special teams mattered: {the[t]} scored {int(r['ppg'])} on the power play.")
-    key = " ".join(s)
-
-    def offense(k):
-        r = tg.loc[idx[k]]
-        t = teams[k]
-        x = [f"{cap(the[t])} generated {r['xgf']:.1f} expected goals from {int(r['cf'])} shot attempts ({int(r['sf'])} on goal), with {int(r['hd'])} high-danger chance{'s' if r['hd'] != 1 else ''}."]
-        if r["xg_pct5"] == r["xg_pct5"]:
-            x.append(f"At 5-on-5 they had {r['xg_pct5'] * 100:.0f}% of the expected goals.")
-        if r["pp_n"]:
-            x.append(f"The power play went {int(r['ppg'])} for {int(r['pp_n'])}.")
-        if abs(r["gax"]) >= 1:
-            x.append(f"They {'finished well' if r['gax'] > 0 else 'missed their chances'}: {int(r['gf'])} goals on {r['xgf']:.1f} expected.")
-        return {"text": " ".join(x), "quote": None}
-
-    def defense(k):
-        r = tg.loc[idx[k]]
-        t = teams[k]
-        x = [f"{cap(the[t])} allowed {r['o_xgf']:.1f} expected goals and {int(r['o_hd'])} high-danger chance{'s' if r['o_hd'] != 1 else ''}."]
+    R = {"_order": teams}
+    for k, t in enumerate(teams):
+        star = goalie = None
+        if sk is not None and (sk["team"] == t).any():
+            m = sk[sk["team"] == t].sort_values(["pts", "gmsc"], ascending=False).iloc[0]
+            star = {"name": m["name"], "g": int(m["g"]), "a": int(m["a"]), "pts": int(m["g"] + m["a"]), "gmsc": float(m["gmsc"]), "p_pts": PP["pts"][m.name], "p_gmsc": PP["gmsc"][m.name]}
         g = _goalie_line(gl[gl["team"] == t]) if gl is not None else None
         if g is not None:
-            q = "stole goals" if g["gsax"] >= 1.5 else "was solid" if g["gsax"] >= 0.3 else "was about as expected" if g["gsax"] > -0.5 else "struggled"
-            x.append(f"{g['name']} {q}: {int(g['sv'])} saves on {int(g['sa'])} shots, {_sg(g['gsax'])} goals saved above expected.")
-        return {"text": " ".join(x), "quote": None}
-
-    order = [w, 1 - w]
-    return {"key": key, "offense": [offense(k) for k in order], "defense": [defense(k) for k in order]}
+            goalie = {**{c: g[c] for c in ("name", "sv", "sa", "ga", "gsax", "sv_pct")}, "p_gsax": GP["gsax"][g.name], "p_sv_pct": GP["sv_pct"][g.name]}
+        R[t] = {"name": the[t], "r": tg.loc[idx[k]], "p": {c: TP[c][idx[k]] for c in TP}, "won": k == w, "star": star, "goalie": goalie}
+    W, L = teams[w], teams[1 - w]
+    how = " in a shootout" if so else " in overtime" if tg.at[idx[w], "ot"] else ""
+    said = set()
+    def item(write, t, side):
+        x = write(R[t], R[L if t == W else W], Voice(gid + t + side, said))
+        x.pop("keys")
+        return {**x, "quote": None}
+    return {"key": story.key_story(R, (W, L), f"{max(score)}–{min(score)}", how, Voice(gid + "k", said)),
+            "offense": [item(story.offense, t, "o") for t in (W, L)], "defense": [item(story.defense, t, "d") for t in (W, L)]}
 
 
 TEAM_NOTABLE = [("xgf", "expected goals", "num2", 1, "team"), ("sf", "shots on goal", "int", 1, "team"),

@@ -1,5 +1,5 @@
 import { esc, fmt, chip } from '../format.js';
-import { pairTeams, get, teamLogs, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, formStrip, standLine } from '../ui.js';
+import { pairTeams, get, teamLogs, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, formStrip, standLine, writeup, picker } from '../ui.js';
 import { line } from './board.js';
 import { pills, res } from '../collapse.js';
 
@@ -46,8 +46,8 @@ export async function preview(ctx, id) {
   const PV = pvs[id];
   const prediction = PV?.pred ? predictCard(PV.pred, pvs._model, { a, h, T, S, g, row }) : '';
   const scout = t => `<div><h3 class="sh">${badge(t, T, 'sm')} ${esc(T[t]?.name)}</h3>
-    <p class="sw-h ok">Strengths</p><p class="lede">${esc(PV[t].strengths)}</p>
-    <p class="sw-h no">Weaknesses</p><p class="lede">${esc(PV[t].weaknesses)}</p></div>`;
+    <p class="sw-h ok">Strengths</p>${writeup(PV[t].strengths, T)}
+    <p class="sw-h no">Weaknesses</p>${writeup(PV[t].weaknesses, T)}</div>`;
   const scouting = PV?.[a] && PV?.[h] ? `<section class="card"><h2>Strengths &amp; Weaknesses</h2><div class="two">${scout(a)}${scout(h)}</div>
     <p class="note">Season-to-date ranks among all teams, all plays. Each team's strengths and weaknesses are matched against the other team's corresponding unit.</p></section>` : '';
 
@@ -108,46 +108,68 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
   const hasAv = Math.abs(avH) + Math.abs(avA) >= 0.1;
   const lineup = side => side > 0 ? avH / 2 - avA / 2 : avA / 2 - avH / 2;
   const build = (t, off, oppDef, side) => `<tr><td class="lbl">${esc(nm(t))}</td><td>${P.mu.toFixed(1)}</td><td>${sgn(off)}</td><td>${sgn(oppDef)}</td><td>${P.neutral ? '–' : sgn(side * half)}</td>${hasAv ? `<td>${sgn(lineup(side))}</td>` : ''}<td><b>${(side > 0 ? ph : pa).toFixed(1)}</b></td></tr>`;
-  // recent form: how much recent games move each team versus its full-season rating
-  const formTxt = [[a, P.parts.form_a || 0], [h, P.parts.form_h || 0]].filter(([, f]) => Math.abs(f) >= 0.5)
-    .map(([t, f]) => `${nm(t)} have been ${f > 0 ? 'better' : 'worse'} lately than their season as a whole, worth ${Math.abs(f).toFixed(1)} ${unit} a game ${f > 0 ? 'more' : 'less'} than their full-season rating`);
-  const avTxt = [[a, avA], [h, avH]].filter(([, v]) => Math.abs(v) >= 0.5)
-    .map(([t, v]) => `${poss(nm(t))} expected lineup is ${Math.abs(v).toFixed(1)} ${unit} ${v > 0 ? 'stronger' : 'weaker'} than the one their ratings were built on`);
   const offGap = P.parts.home_off - P.parts.away_off;        // + favours home
   const defGap = P.parts.away_def - P.parts.home_def;        // + favours home (away defense worse)
   const sideOf = x => x >= 0 ? h : a;
-  const drivers = [
-    [Math.abs(offGap), `${nm(sideOf(offGap))} have the better offense by ${Math.abs(offGap).toFixed(1)} ${unit} a game${rk(tm[sideOf(offGap) === h ? 'h' : 'a'], 'rank_off')}`],
-    [Math.abs(defGap), `${nm(sideOf(defGap))} have the better defense by ${Math.abs(defGap).toFixed(1)}${rk(tm[sideOf(defGap) === h ? 'h' : 'a'], 'rank_def')}`],
-    [P.neutral ? 0 : Math.abs(P.parts.edge), P.neutral ? '' : `${S.homeWord || 'home field'} is worth ${P.parts.edge.toFixed(1)} to ${nm(h)}`],
-  ].filter(x => x[1]).sort((x, y) => y[0] - x[0]);
-  const whyTxt = `${nm(fav)} by ${by.toFixed(1)}: ${drivers.map(x => x[1]).join('; ')}.` +
-    (formTxt.length ? ` Recent form: ${formTxt.join('; ')}.` : '') +
-    (avTxt.length ? ` Availability: ${avTxt.join('; ')}.` : '') +
-    ((offGap >= 0) !== (defGap >= 0) && Math.min(Math.abs(offGap), Math.abs(defGap)) > 1 ? ` It's a strength-on-strength game: one side scores better, the other defends better.` : '');
+  const say = picker(g.id + 'why');
+  const the = t => `the ${nm(t) === nm(t === a ? h : a) ? T[t]?.city || t : nm(t)}`;
+  const reason = [
+    [offGap, 'the better offense', 'offense'], [defGap, 'the better defense', 'defense'],
+    [P.neutral ? 0 : P.parts.edge, S.homeWord || 'home field', 'home'],
+  ].filter(x => Math.abs(x[0]) >= 0.05).map(([v, w, k]) => ({ v: Math.abs(v), t: sideOf(v), w, k })).sort((x, y) => y.v - x.v);
+  const pro = reason.filter(r => r.t === fav), con = reason.filter(r => r.t === dog);
+  const why = [];
+  if (pro.length) {
+    const [p1, p2] = pro;
+    why.push(say([`The case for ${the(fav)} starts with ${p1.w}`, `${cap(the(fav))} get the nod because of ${p1.w}`, `${cap(p1.w)} is the main reason to like ${the(fav)}`, `It's ${p1.w} that puts ${the(fav)} in front`])
+      + (p2 ? say([`, and ${p2.w} adds to it`, `, with ${p2.w} helping too`, `, and they have ${p2.w} as well`]) : '') + '.');
+  } else why.push(`${cap(the(fav))} get a slight edge from who's expected to play.`);
+  if (con.length) why.push(say(con[0].k === 'home' ? [`${cap(the(dog))} do get to play at home, which keeps it closer.`, `Playing at home narrows the gap for ${the(dog)}.`]
+    : [`${cap(the(dog))} have ${con[0].w}, which keeps it interesting.`, `What ${the(dog)} can point to is ${con[0].w}.`, `It isn't one-sided, since ${the(dog)} have ${con[0].w}.`]));
+  [[a, P.parts.form_a || 0], [h, P.parts.form_h || 0]].filter(([, f]) => Math.abs(f) >= 0.5).forEach(([t, f]) => why.push(f > 0
+    ? say([`${cap(the(t))} have been better lately than their season as a whole, and that counts for something here.`, `Recent form helps ${the(t)}, who have picked it up of late.`, `${cap(the(t))} come in playing some of their better ball.`])
+    : say([`${cap(the(t))} have slipped lately, and the projection takes that into account.`, `Recent form is a drag on ${the(t)}.`, `${cap(the(t))} haven't been playing up to their full-season level.`])));
+  [[a, avA], [h, avH]].filter(([, x]) => Math.abs(x) >= 0.5).forEach(([t, x]) => why.push(x > 0
+    ? say([`${cap(the(t))} should be closer to full strength than they've been.`, `A healthier lineup gives ${the(t)} a bump.`])
+    : say([`Absences hurt ${the(t)}.`, `${cap(the(t))} figure to be short-handed, and it shows in the number.`, `The projection docks ${the(t)} for who's missing.`])));
+  const whyTxt = why.join(' ');
+  const rkStat = (t, k, l) => { const x = tm[t === h ? 'h' : 'a']; return x[k] ? { l, t, v: `${ord(x[k])} of ${x.of}`, f: 'text', p: Math.round((x.of - x[k]) / Math.max(1, x.of - 1) * 100) } : null; };
+  const whyStats = [fav, dog].flatMap(t => [rkStat(t, 'rank_off', 'Offense rating'), rkStat(t, 'rank_def', 'Defense rating')]).filter(Boolean);
 
   // how it plays out
   const tdiff = P.total - P.lg_total;
-  const tempo = Math.abs(tdiff) < 0.04 * P.lg_total ? `Expect about league-average scoring: ${P.total.toFixed(dec)} total ${unit} against a ${P.lg_total.toFixed(dec)} average.`
-    : tdiff > 0 ? `Expect ${unit}: a projected ${P.total.toFixed(dec)} total, ${tdiff.toFixed(dec)} above the league average, with both offenses ${P.parts.home_off + P.parts.away_def > 0 && P.parts.away_off + P.parts.home_def > 0 ? 'in good spots' : 'getting help from the other defense'}.`
-    : `Expect a grind: a projected ${P.total.toFixed(dec)} total, ${(-tdiff).toFixed(dec)} below the league average.`;
+  const tempo = Math.abs(tdiff) < 0.04 * P.lg_total ? say([`Expect a normal amount of scoring.`, `Nothing about this one says shootout or slugfest.`, `The total should land near the league average.`])
+    : tdiff > 0 ? say([`There should be ${unit} in this one.`, `Expect more scoring than usual.`, `This has the makings of a high-scoring game.`]) : say([`Expect a grind.`, `${cap(unit)} could be scarce.`, `This looks like a low-scoring game.`]);
   const edges = (o, d) => (S.previewMatch || []).map(([k, dk]) => {
     const r = row(o, 'Offense', k), q = row(d, 'Defense', dk);
     const ro = r?.cell?.rank, rd = q?.cell?.rank;
-    return ro && rd ? { label: r.label, ro, rd, e: rd - ro } : null;
+    return ro && rd ? { label: r.label, dl: q.label !== r.label ? q.label : `${r.label} allowed`, ro, rd, e: rd - ro } : null;
   }).filter(Boolean).sort((x, y) => y.e - x.e);
   const ea = edges(a, h), eh = edges(h, a);
-  const best = (t, list, skip) => { const x = list.find(y => y.label !== skip) || list[0];
-    return x && x.e > 0 ? `${poss(nm(t))} best matchup is ${x.label} (${ord(x.ro)} on offense against a defense ranked ${ord(x.rd)})` : ''; };
-  const worst = (t, list) => { const x = list.at(-1); return x && x.e < 0 ? `${nm(t)} will struggle in ${x.label} (${ord(x.ro)} against the ${ord(x.rd)}-ranked defense)` : ''; };
-  const keys = [best(a, ea), best(h, eh, ea[0]?.e > 0 ? ea[0].label : null)].filter(Boolean);
+  // table labels as plain words
+  const WORDS = { 'EPA/Play': 'overall efficiency', 'EPA/Dropback': 'the passing game', 'EPA/Rush': 'the run game', 'Success Rate': 'staying on schedule', 'SCR, all series': 'keeping series alive', 'Yards/Play': 'yards per play',
+    'Explosive Play Rate': 'big plays', '3rd Down Success Rate': 'third down', 'Red Zone TD Rate': 'the red zone', 'Offensive Rating': 'overall scoring', 'eFG%': 'shooting', '3P%': 'three-point shooting', '2P%': 'two-point shooting',
+    'TOV%': 'taking care of the ball', 'OREB%': 'offensive rebounding', 'Free Throw Attempt Rate': 'getting to the line', 'Paint Points / 100': 'the paint', 'Fast-Break Points / 100': 'transition',
+    'Goals / Game': 'scoring', '5v5 xGF / 60': '5-on-5 chances', '5v5 Shot Attempts / 60': 'shot volume', 'xG per Unblocked Attempt': 'shot quality', 'High-Danger Chances / 60': 'getting to the net', 'Rebound Chances / 60': 'rebounds',
+    'Rush Chances / 60': 'the rush', 'Shooting %': 'finishing', 'Goals Above Expected / 60': 'finishing', 'Power Play %': 'the power play', 'Penalties Drawn / 60': 'drawing penalties' };
+  const lab = x => WORDS[x.label] || x.label.replace(/ ?\/ ?(60|100|Game)$/, '').replace(/\b[A-Z][a-z]+/g, w => w.toLowerCase());
+  const used = [], hs = [];
+  const pick1 = (t, o, list) => { const x = list.find(y => y.e > 0 && !used.includes(y.label)); if (!x) return ''; used.push(x.label);
+    hs.push({ l: x.label, t, v: ord(x.ro), f: 'text', p: rp(x.ro) }, { l: x.dl, t: o, v: ord(x.rd), f: 'text', p: rp(x.rd) });
+    return x.e >= 0.4 * N ? say([`${cap(the(t))} have a big opening in ${lab(x)}.`, `The matchup ${the(t)} should want is ${lab(x)}${x.rd > 0.65 * N ? `, where ${the(o)} have been vulnerable` : ''}.`, `Look for ${the(t)} to press their edge in ${lab(x)}.`])
+      : say([`${cap(the(t))} have their best chance in ${lab(x)}.`, `For ${the(t)}, the way in is ${lab(x)}.`, `${cap(poss(the(t)))} most favorable matchup is ${lab(x)}.`]); };
+  const N = tm.h.of || 30, rp = r => Math.max(0, Math.min(100, Math.round((N - r) / Math.max(1, N - 1) * 100)));
   const favList = fav === h ? eh : ea, dogList = fav === h ? ea : eh;
+  const k1 = pick1(fav, dog, favList), k2 = pick1(dog, fav, dogList);
+  const low = favList.at(-1);
   const script = pf >= 0.75
-    ? `${nm(fav)} should control this one. ${dogList[0] && dogList[0].e > 0 ? `${poss(nm(dog))} upset path runs through ${dogList[0].label}, the one area where they hold a clear edge.` : `${nm(dog)} would need ${S.upsetNeed || 'to win the turnover battle'}: there's no matchup where they hold a clear edge.`}`
+    ? (k2 ? say([`That's the upset path, though ${the(fav)} should control this one.`, `Even so, ${the(fav)} should win this more often than not.`, `It would take ${S.upsetNeed || 'winning the turnover battle'} on top of that to pull the upset.`])
+      : say([`${cap(the(fav))} should control this one, and an upset would probably need ${S.upsetNeed || 'a lopsided turnover battle'}.`, `There's no clear edge anywhere for ${the(dog)}, so an upset would take ${S.upsetNeed || 'a lopsided turnover battle'}.`]))
     : pf >= 0.6
-      ? `${nm(fav)} are favored but not safe: in a game like this the underdog wins about ${Math.round(100 * (1 - pf))} times in 100. ${worst(fav, favList) ? cap(worst(fav, favList)) + ', which is where it could turn.' : ''}`
-      : `A coin flip. Whoever wins those matchups probably wins the game; the model's lean to ${nm(fav)} is small.`;
-  const how = [tempo, keys.length ? cap(keys.join('; ')) + '.' : '', script].filter(Boolean).join(' ');
+      ? (low && low.e < -0.3 * N ? (hs.push({ l: low.label, t: fav, v: ord(low.ro), f: 'text', p: rp(low.ro) }, { l: low.dl, t: dog, v: ord(low.rd), f: 'text', p: rp(low.rd) }), say([`If it turns on ${the(fav)}, ${lab(low)} is where it would happen.`, `${cap(the(fav))} are favored but not safe, and ${lab(low)} could give them trouble.`]))
+        : say([`${cap(the(fav))} are favored but not safe.`, `Lean ${the(fav)}, without a lot of comfort.`]))
+      : say([`Call it a coin flip with a slight lean to ${the(fav)}.`, ...(k1 && k2 ? [`Whoever wins those matchups probably wins the game.`] : []), `It could go either way.`]);
+  const how = [tempo, k1, k2, script].filter(Boolean).join(' ');
 
   const line = g.spread != null ? (() => {
     const lfav = g.spread > 0 ? h : a, ls = Math.abs(g.spread);
@@ -187,12 +209,12 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
     <p class="note">${track}</p>
     ${line}
     <h3 class="sh">Why</h3>
-    <p class="lede">${esc(whyTxt)}</p>
+    ${writeup({ text: whyTxt, stats: whyStats }, T)}
     <div class="scroll"><table class="cmp pbuild"><thead><tr><th class="lbl"></th><th>League avg</th><th>Offense</th><th>Opp. defense</th><th>Home</th>${hasAv ? '<th>Lineup</th>' : ''}<th>Proj.</th></tr></thead><tbody>
       ${build(a, P.parts.away_off, P.parts.home_def, -1)}${build(h, P.parts.home_off, P.parts.away_def, 1)}</tbody></table></div>
     ${avSec}
     <h3 class="sh">How it plays out</h3>
-    <p class="lede">${esc(how)}</p>
+    ${writeup({ text: how, stats: hs.filter((x, i) => hs.findIndex(y => y.l === x.l && y.t === x.t) === i) }, T)}
     <p class="note">How it works: every team has an offense and a defense rating in ${unit} per game, fit to every result this season and adjusted for opponents (a blowout of a weak team counts for less), starting from last season's ratings faded toward average. Recent games count more: a game ${M?.half ? `${S.daily ? M.half + ' days' : M.half + ' weeks'} old counts half as much as the latest one` : 'from earlier in the season counts for less'}, so a team that has turned a corner moves up quickly (on past seasons this helped, but only a little: recent form is noisy). A team's projection is the league average plus its offense plus the opponent's defense (${unit} allowed above average) plus half the home edge. Win chances come from how far off the model's margins have been this season (±${P.sd} ${unit} is one standard deviation).${S.lineupNote ?? " It then adjusts for who's playing (the Lineup column)."} It doesn't know about rest, travel or motivation.</p>
   </section>`;
 }

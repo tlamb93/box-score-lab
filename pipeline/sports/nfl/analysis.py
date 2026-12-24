@@ -4,7 +4,8 @@ import math
 
 import numpy as np
 
-from .narrative import _sgn, cap, ordinal, epa, pct, poss  # noqa: F401
+from prose import Beat, Voice, bestworst, names as fillers, preview_text, rank_p, stat, weave
+from .narrative import cap, ordinal, epa, pct
 
 
 class Rk(int):
@@ -33,147 +34,169 @@ def _p1(v):
     return f"{v * 100:.1f}%"
 
 
-def _rk(r, n=32):
-    """'3rd' / 'last' / '2nd-worst' style rank text."""
-    if hasattr(r, "shown"):
-        r, n = r.shown, r.of
-    if r == n:
-        return "last"
-    if r >= n - 3:
-        return f"{ordinal(n - r + 1)}-worst" if r < n else "last"
-    return ordinal(r)
+LAB = {"epa_db": ("EPA/dropback", "epa"), "epa_rush": ("EPA/rush", "epa"), "success": ("Success rate", "pct"), "explosive": ("Explosive plays", "pct1"), "expl_pass": ("20+ yd passes", "pct1"),
+       "expl_rush": ("10+ yd runs", "pct1"), "sack_rate": ("Sack rate", "pct1"), "stuff_rate": ("Runs stuffed", "pct1"), "give_rate": ("Turnover rate", "pct1"), "third_sr": ("3rd-down success", "pct"),
+       "rz_td": ("Red-zone TD%", "pct"), "ppd": ("Pts/drive", "num2"), "havoc_rate": ("Havoc rate", "pct1"), "adot": ("aDOT", "num1"), "proe": ("Pass rate over exp.", "signedpct1"),
+       "pass_share": ("Dropback share", "pct"), "epa_play": ("EPA/play", "epa")}
+
+
+def _stat(S, side, t, k, team=None):
+    lab, f = LAB[k]
+    v = _v(S, side, t, k)
+    if math.isnan(v):
+        return None
+    if side == "def":
+        lab = {"sack_rate": "Sacks", "stuff_rate": "Run stuffs", "give_rate": "Takeaway rate", "havoc_rate": "Havoc rate"}.get(k, lab + " allowed")
+    r = _r(S, side, t, k)
+    shade = k not in ("adot", "proe", "pass_share")
+    return stat(lab, v, f, rank_p(r, S["n"]) if shade else None, r, team)
 
 
 # --- identity ---------------------------------------------------------------------
-def offense_identity(S, t, name):
+OFF_WORDS = {  # key: (phrases when it's a strength, phrases when it's a weakness)
+    "third_sr": (["they keep drives alive on third down", "third down hasn't scared them"], ["third down has been a problem", "too many drives die on third down"]),
+    "rz_td": (["they finish drives once they get close", "red-zone trips usually end in touchdowns"], ["they bog down near the goal line", "the red zone has been where drives stall"]),
+    "give_rate": (["they protect the ball", "they rarely beat themselves with turnovers"], ["they give the ball away too much", "turnovers keep getting in the way"]),
+    "sack_rate": (["the quarterback stays clean", "protection has been a strength"], ["protection is a real issue", "the quarterback takes too many hits"]),
+    "explosive": (["they can score from anywhere", "the big plays come regularly"], ["big plays have been scarce", "they have to earn it a few yards at a time"]),
+    "success": (["they stay ahead of the sticks", "they rarely waste a down"], ["they fall behind the sticks too often", "too many plays go nowhere"]),
+    "stuff_rate": (["the line keeps defenders out of the backfield on runs"], ["runs get blown up in the backfield too often"]),
+    "expl_rush": (["they can break a long run at any time"], ["long runs are rare"]),
+    "expl_pass": (["they hit the deep ball"], ["they don't threaten anyone deep"]),
+}
+DEF_WORDS = {
+    "third_sr": (["they get off the field on third down", "third down belongs to them"], ["they can't get off the field on third down", "third down keeps extending drives against them"]),
+    "rz_td": (["they tighten up near the goal line", "they make teams settle for field goals"], ["they give in too easily near the goal line", "red-zone trips against them usually end in touchdowns"]),
+    "give_rate": (["they take the ball away", "they have a knack for turnovers"], ["they almost never take the ball away", "takeaways have been hard to come by"]),
+    "sack_rate": (["they get to the quarterback", "the pass rush gets home"], ["the pass rush rarely gets home", "quarterbacks get comfortable against them"]),
+    "explosive": (["they keep everything in front of them", "nobody gets much over the top of them"], ["they give up too many big plays", "chunk plays have hurt them"]),
+    "success": (["they win most downs", "they put offenses behind the sticks"], ["offenses stay on schedule against them", "they lose too many individual downs"]),
+    "stuff_rate": (["they blow up runs in the backfield"], ["they don't make many stops behind the line"]),
+    "havoc_rate": (["they cause problems all over the field", "they're disruptive on nearly every series"], ["they don't create much chaos"]),
+    "expl_pass": (["they don't get beat deep"], ["they can be beaten deep"]),
+}
+
+
+def _more(S, side, t, words, n, skip=()):
+    out = []
+    ks = [k for k in words if k not in skip]
+    for i, k in enumerate(sorted(ks, key=lambda k: _r(S, side, t, k))[:3]):
+        r = _r(S, side, t, k)
+        if r <= 8:
+            out.append(Beat("g" + k, 6.8 - .5 * i - r / 20, 1, (), words[k][0], [_stat(S, side, t, k)]))
+    for i, k in enumerate(sorted(ks, key=lambda k: -_r(S, side, t, k))[:3]):
+        r = _r(S, side, t, k)
+        if r >= n - 7:
+            out.append(Beat("b" + k, 6.8 - .5 * i - (n - r) / 20, -1, (), words[k][1], [_stat(S, side, t, k)]))
+    return out
+
+
+def offense_identity(S, t, name, v):
     R = lambda k: _r(S, "off", t, k)
     V = lambda k: _v(S, "off", t, k)
+    st = lambda *ks: [_stat(S, "off", t, k) for k in ks]
     n = S["n"]
-    proe = V("proe")
-    if math.isnan(proe):  # no expected-pass model (college): compare dropback share with the league
-        sh, lg = V("pass_share"), float(S["lg"]["pass_share"])
-        lean = ("a pass-first offense" if sh - lg >= 0.04 else "a run-leaning offense" if sh - lg <= -0.04 else "a balanced offense")
-        lean_txt = f"{sh * 100:.0f}% of plays are dropbacks"
-    else:
-        lean = ("a pass-first offense" if proe >= 3 else "a run-leaning offense" if proe <= -3 else "a balanced offense")
-        lean_txt = f"{_sgn(proe)}% pass rate over expected"
-    s = []
     p, r = R("epa_db"), R("epa_rush")
+    two = st("epa_db", "epa_rush")
     if p <= 8 and r <= 8:
-        how = f"that can beat you both ways: {ordinal(p)} in EPA per dropback and {ordinal(r)} per rush"
+        x = (1, ["{T} can beat you through the air or on the ground", "There's no good way to line up against {T}, who throw it and run it well", "{Ts} offense does both things well, and that's what makes it hard to stop"])
     elif p <= 10 and r >= 20:
-        how = f"that runs through the quarterback: {ordinal(p)} in EPA per dropback, but only {ordinal(r)} per rush"
+        x = (1, ["{Ts} offense runs through the quarterback", "{T} throw it well and get very little from the run", "The passing game carries {T}"])
     elif r <= 10 and p >= 20:
-        how = f"that wins on the ground ({ordinal(r)} in EPA per rush) and has to, with the passing game {ordinal(p)} per dropback"
+        x = (0, ["{T} win on the ground, and they need to, because the passing game lags behind", "The run game is what {T} do well", "{T} would rather run it, and with good reason"])
     elif p >= 22 and r >= 22:
-        how = f"that struggles to move the ball either way: {ordinal(p)} in EPA per dropback, {ordinal(r)} per rush"
+        x = (-1, ["{T} have struggled to move the ball any way they've tried", "Neither the run nor the pass has worked for {T}", "{Ts} offense has been a grind"])
     elif r - p >= 10:
-        how = f"that leans on the quarterback: {ordinal(p)} in EPA per dropback, {ordinal(r)} per rush"
+        x = (0, ["{T} lean on the quarterback more than the run game", "The pass is the better half of {Ts} offense"])
     elif p - r >= 10:
-        how = f"whose run game ({ordinal(r)} in EPA per rush) is ahead of its passing game ({ordinal(p)} per dropback)"
+        x = (0, ["{T} have run it better than they've thrown it", "The ground game is ahead of the passing game for {T}"])
+    elif p + r <= 26:
+        x = (1, ["{T} have a solid, balanced offense", "{T} do enough of everything to keep a defense honest"])
+    elif p + r >= 42:
+        x = (-1, ["{T} haven't found much they can count on, running or throwing", "{Ts} offense has been below average on the ground and through the air"])
     else:
-        how = f"ranked {ordinal(p)} in EPA per dropback and {ordinal(r)} per rush"
-    s.append(f"{cap(name)} run {lean} ({lean_txt}) {how}.")
-
+        x = (0, ["{T} are middle of the pack whether they run it or throw it", "{Ts} offense doesn't lean hard on the run or the pass, and neither stands out", "Nothing about {Ts} offense jumps off the page in either direction"])
+    verdict = Beat("v", 10, x[0], x[1], ["the balance of it is about average"] if x[0] == 0 else ["it adds up to an offense that works"] if x[0] > 0 else ["it hasn't added up to much"], two)
+    b = []
+    proe = V("proe")
+    gap, ks = (proe / 100, "proe") if not math.isnan(proe) else (V("pass_share") - float(S["lg"]["pass_share"]), "pass_share")
+    if gap >= .04:
+        b.append(Beat("lean", 6, 0, ["{T} want to throw it"], ["they throw more than the situation calls for" if ks == "proe" else "they throw it more than most", "the pass comes first in the play calling"], st(ks)))
+    elif gap <= -.04:
+        b.append(Beat("lean", 6, 0, ["{T} want to run it"], ["they run more than the situation calls for" if ks == "proe" else "they run it more than most", "the play calling starts with the run"], st(ks)))
     ex, sr = R("explosive"), R("success")
+    skip = []
     if ex <= 8 and sr <= 8:
-        s.append(f"They stay on schedule ({ordinal(sr)} in success rate) and still hit chunk plays ({ordinal(ex)} in explosive rate), the combination every defense hates.")
+        b.append(Beat("both", 7.5, 1, (), ["they stay on schedule and still hit big plays, which is about all you can ask for", "they mix steady gains with big ones"], st("success", "explosive")))
+        skip = ["success", "explosive"]
     elif ex <= 10 and sr >= 18:
-        s.append(f"It's a big-play operation: {ordinal(ex)} in explosive play rate but {ordinal(sr)} in success rate, so drives tend to live or die on one chunk gain.")
+        b.append(Beat("boom", 7, 0, ["{T} live on the big play"], ["drives tend to live or die on one big gain", "they trade steadiness for big plays"], st("explosive", "success")))
+        skip = ["success", "explosive"]
     elif sr <= 10 and ex >= 18:
-        s.append(f"They win methodically, {ordinal(sr)} in success rate, without many chunk plays ({ordinal(ex)} in explosive rate); they need long drives to score.")
-    elif sr >= 22 and ex >= 22:
-        s.append(f"They rarely stay ahead of the chains ({ordinal(sr)} in success rate) and don't make up for it with big plays ({ordinal(ex)} in explosive rate).")
+        b.append(Beat("method", 7, 0, ["{T} are patient"], ["they move it a few yards at a time and need long drives to score", "it's steady work without many big plays"], st("success", "explosive")))
+        skip = ["success", "explosive"]
     ad = R("adot") if not math.isnan(V("adot")) else 16
     if ad <= 6:
-        s.append(f"The passing game pushes the ball downfield (aDOT {V('adot'):.1f}, " + ("the league's deepest)." if ad == 1 else f"{ordinal(ad)}-deepest)."))
+        b.append(Beat("deep", 5.8, 0, (), ["they push the ball down the field", "the throws go deep more often than most teams dare"], st("adot")))
     elif ad >= n - 5:
-        sh = n - ad + 1
-        s.append(f"The passing game lives underneath (aDOT {V('adot'):.1f}, " + ("the league's shortest)." if sh == 1 else f"{ordinal(sh)}-shortest)."))
-    sk = R("sack_rate")
-    if sk >= n - 5:
-        s.append(f"Protection is a real issue: a sack on {_p1(V('sack_rate'))} of dropbacks ({_rk(sk)}).")
-    elif sk <= 5:
-        s.append(f"Their quarterback is rarely brought down: sacks on just {_p1(V('sack_rate'))} of dropbacks ({ordinal(sk)}).")
-    if len(s) < 3:
-        x = _extremes(S, "off", t, " ".join(s))
-        if x:
-            s.append(x)
-    return " ".join(s)
+        b.append(Beat("short", 5.8, 0, (), ["the passing game lives underneath", "most of the throws are short ones"], st("adot")))
+    b += _more(S, "off", t, OFF_WORDS, n, skip)
+    if len(b) < 2:
+        b.append(_mix(S, "off", t, v, b))
+    x = weave(v, verdict, b, fillers(name, name), 5, st("epa_db", "epa_rush", "success", "explosive", "third_sr", "give_rate"), open_with=.35)
+    return {"text": x["text"], "stats": x["stats"]}
 
 
-def defense_identity(S, t, name):
+def _mix(S, side, t, v, b):
+    nm = ({"third_sr": "on third down", "rz_td": "in the red zone", "give_rate": "holding on to the ball", "sack_rate": "protecting the quarterback"} if side == "off"
+          else {"third_sr": "on third down", "rz_td": "in the red zone", "give_rate": "forcing turnovers", "sack_rate": "rushing the passer"})
+    x = bestworst([(rank_p(_r(S, side, t, k), S["n"]), w, _stat(S, side, t, k)) for k, w in nm.items()], v, b)
+    if x:
+        x.follow = [y for y in x.follow if y.startswith(("they were better", "their best"))]
+        x.follow = [y.replace("they were better", "they've been better").replace("their best work came", "their best work has come") for y in x.follow]
+    return x
+
+
+def defense_identity(S, t, name, v):
     R = lambda k: _r(S, "def", t, k)
-    V = lambda k: _v(S, "def", t, k)
+    st = lambda *ks: [_stat(S, "def", t, k) for k in ks]
     n = S["n"]
     p, r = R("epa_db"), R("epa_rush")
-    s = []
     if p <= 8 and r <= 8:
-        s.append(f"{cap(poss(name))} defense has no obvious soft spot: {ordinal(p)} against the pass and {ordinal(r)} against the run by EPA.")
+        x = (1, ["There's no soft spot in {Ts} defense", "{T} stop the run and the pass", "{T} defend everything well"])
     elif p <= 10 and r >= 20:
-        s.append(f"{cap(poss(name))} defense is built to stop the pass ({ordinal(p)} in EPA per dropback allowed) and can be run on ({ordinal(r)} per rush).")
+        x = (0, ["{T} are built to stop the pass and can be run on", "Teams that try to throw on {T} usually regret it, but the run is there"])
     elif r <= 10 and p >= 20:
-        s.append(f"{cap(poss(name))} defense shuts down the run ({ordinal(r)} in EPA per rush allowed), which is why teams throw on them: they're {ordinal(p)} per dropback.")
+        x = (0, ["{T} shut down the run, which is why teams throw on them", "Running on {T} is a waste of a down, but the secondary can be had"])
     elif p >= 22 and r >= 22:
-        s.append(f"{cap(poss(name))} defense is giving it up both ways: {ordinal(p)} against the pass and {ordinal(r)} against the run.")
+        x = (-1, ["{T} are giving it up on the ground and through the air", "{Ts} defense hasn't stopped much of anything", "{T} have been easy to move the ball on, whatever the plan"])
     elif r - p >= 10:
-        s.append(f"{cap(poss(name))} defense holds up better against the pass ({ordinal(p)} in EPA per dropback allowed) than the run ({ordinal(r)} per rush), so expect opponents to lean on the ground game.")
+        x = (0, ["{T} hold up better against the pass than the run", "The run has been the easier way to move the ball on {T}"])
     elif p - r >= 10:
-        s.append(f"{cap(poss(name))} defense is sturdier against the run ({ordinal(r)} in EPA per rush allowed) than the pass ({ordinal(p)} per dropback), which pushes opponents to throw.")
+        x = (0, ["{T} are sturdier against the run than the pass", "The secondary is the more vulnerable half of {Ts} defense"])
+    elif p + r <= 26:
+        x = (1, ["{T} have a sound defense against the run and the pass", "{T} don't make it easy on anyone"])
+    elif p + r >= 42:
+        x = (-1, ["{Ts} defense has been a little too easy to move the ball on", "{T} have been below average against the run and the pass"])
     else:
-        s.append(f"{cap(poss(name))} defense ranks {ordinal(p)} against the pass and {ordinal(r)} against the run by EPA.")
-    hv, sk, ex = R("havoc_rate"), R("sack_rate"), R("explosive")
-    if hv <= 8 or sk <= 8:
-        tail = (f", though that aggression costs them chunk plays ({ordinal(ex)} in explosive plays allowed)" if ex >= 20 else "")
-        s.append(f"They win with disruption: {ordinal(hv)} in havoc rate and {ordinal(sk)} in sack rate{tail}.")
-    elif ex <= 8:
-        s.append(f"Their calling card is keeping things in front of them: {ordinal(ex)} in explosive plays allowed.")
-    elif hv >= n - 7 and sk >= n - 7:
-        s.append(f"They don't create much chaos ({ordinal(hv)} in havoc rate, {ordinal(sk)} in sack rate), so quarterbacks get comfortable.")
+        x = (0, ["{Ts} defense lands in the middle of the pack against the run and the pass", "{T} are neither easy nor hard to move the ball on"])
+    verdict = Beat("v", 10, x[0], x[1], [], st("epa_db", "epa_rush"))
+    b, skip = [], []
     sr, rz, ppd = R("success"), R("rz_td"), R("ppd")
     if sr >= 18 and (rz <= 10 or ppd <= 12):
-        s.append(f"It's a bend-don't-break group: {ordinal(sr)} in success rate allowed, but {ordinal(rz)} in red-zone touchdown rate and {ordinal(ppd)} in points per drive.")
+        b.append(Beat("bend", 7.2, 1, (), ["they give up yards and then get stingy when it counts", "it's a bend-don't-break group"], st("success", "ppd", "rz_td")))
+        skip = ["success", "rz_td"]
     elif sr <= 12 and rz >= 22:
-        s.append(f"They win the middle of the field ({ordinal(sr)} in success rate allowed) but leak touchdowns in the red zone ({ordinal(rz)}).")
-    th = R("third_sr")
-    if th <= 5:
-        s.append(f"They get off the field, too: {ordinal(th)} on third down.")
-    elif th >= n - 4:
-        s.append(f"Third down is a problem: they're {_rk(th)} at getting off the field.")
-    if len(s) < 3:
-        x = _extremes(S, "def", t, " ".join(s))
-        if x:
-            s.append(x)
-    return " ".join(s)
-
-
-EXTRA_OFF = {"third_sr": "on third down", "rz_td": "in the red zone", "give_rate": "at protecting the ball", "sack_rate": "in pass protection",
-             "explosive": "at creating big plays", "success": "at staying on schedule", "stuff_rate": "at avoiding run stuffs",
-             "expl_rush": "at breaking long runs", "expl_pass": "at hitting deep passes"}
-EXTRA_DEF = {"third_sr": "on third down", "rz_td": "in the red zone", "give_rate": "at forcing takeaways", "sack_rate": "at getting to the quarterback",
-             "explosive": "at limiting big plays", "success": "at winning snap to snap", "stuff_rate": "at stuffing runs", "havoc_rate": "at creating havoc",
-             "expl_pass": "in deep coverage"}
-MENTION = {"third_sr": ["third down", "3rd"], "rz_td": ["red-zone", "red zone"], "give_rate": ["turnover", "takeaway", "ball security"],
-           "sack_rate": ["sack"], "explosive": ["explosive", "chunk"], "success": ["success rate"], "stuff_rate": ["stuff"],
-           "havoc_rate": ["havoc"], "expl_rush": ["long run"], "expl_pass": ["deep", "aDOT"]}
-
-
-def _extremes(S, side, t, text_so_far):
-    phr = EXTRA_OFF if side == "off" else EXTRA_DEF
-    cand = {k: _r(S, side, t, k) for k in phr if not any(m in text_so_far for m in MENTION[k])}
-    if not cand:
-        return None
-    best = min(cand, key=cand.get)
-    worst = max(cand, key=cand.get)
-    n = S["n"]
-    parts = []
-    if cand[best] <= 10:
-        parts.append(f"at their best {phr[best]} ({ordinal(cand[best])})")
-    if cand[worst] >= n - 9 and worst != best:
-        parts.append(f"at their worst {phr[worst]} ({ordinal(cand[worst])})")
-    if not parts:
-        return None
-    return f"They're {' and '.join(parts)}."
+        b.append(Beat("leak", 7.2, 0, (), ["they win the middle of the field and leak touchdowns once teams get close"], st("success", "rz_td")))
+        skip = ["success", "rz_td"]
+    if R("havoc_rate") <= 8 and R("explosive") >= 20:
+        b.append(Beat("risk", 7, 0, (), ["they're aggressive, and it costs them a big play now and then", "they create chaos and occasionally pay for it over the top"], st("havoc_rate", "explosive")))
+        skip += ["havoc_rate", "explosive", "sack_rate"]
+    b += _more(S, "def", t, DEF_WORDS, n, skip)
+    if len(b) < 2:
+        b.append(_mix(S, "def", t, v, b))
+    x = weave(v, verdict, b, fillers(name, name), 4, st("epa_db", "epa_rush", "success", "explosive", "third_sr", "sack_rate"), open_with=0)
+    return {"text": x["text"], "stats": x["stats"]}
 
 
 # --- strengths, weaknesses, game plan ---------------------------------------------
@@ -219,53 +242,48 @@ def strengths_weaknesses(S, t, k=4):
     return fix(good, False), fix(bad, True)
 
 
-def how_to_beat(S, t, name):
-    """Game-plan bullets, worst weaknesses first."""
+def how_to_beat(S, t, name, v):
+    """Game-plan notes, worst weaknesses first."""
     n = S["n"]
     R = lambda side, k: _r(S, side, t, k)
-    V = lambda side, k: _v(S, side, t, k)
-    c = []  # (severity, text)
-    # attacking their defense
-    if R("def", "epa_rush") >= 20:
-        c.append((R("def", "epa_rush"), f"Run the ball. They allow {epa(V('def', 'epa_rush'))} EPA per rush ({ordinal(R('def', 'epa_rush'))}; league average {epa(S['lg']['epa_rush'])}) and a {pct(V('def', 'rush_sr'))} rush success rate, so a patient ground game keeps you ahead of the chains."))
-    if R("def", "epa_db") >= 20:
-        c.append((R("def", "epa_db"), f"Throw on them. Opponents average {epa(V('def', 'epa_db'))} EPA per dropback ({ordinal(R('def', 'epa_db'))}; league average {epa(S['lg']['epa_db'])})" + (f" and hit 20+ yards on {_p1(V('def', 'expl_pass'))} of dropbacks." if R("def", "expl_pass") >= 18 else ".")))
-    elif R("def", "expl_pass") >= 22:
-        c.append((R("def", "expl_pass"), f"Take shots. They give up 20+ yard passes on {_p1(V('def', 'expl_pass'))} of dropbacks ({_rk(R('def', 'expl_pass'))})."))
-    if R("def", "sack_rate") >= n - 6:
-        c.append((R("def", "sack_rate") - 2, f"Let routes develop: their pass rush gets home on only {_p1(V('def', 'sack_rate'))} of dropbacks ({_rk(R('def', 'sack_rate'))})."))
-    if R("def", "third_sr") >= n - 6:
-        c.append((R("def", "third_sr") - 2, f"Stay on schedule: they allow {pct(V('def', 'third_sr'))} success on third down ({_rk(R('def', 'third_sr'))})."))
-    if R("def", "rz_td") >= n - 6:
-        c.append((R("def", "rz_td") - 3, f"Get into the red zone: {pct(V('def', 'rz_td'))} of trips against them end in touchdowns ({_rk(R('def', 'rz_td'))})."))
-    # stopping their offense
-    pr, rr = R("off", "epa_db"), R("off", "epa_rush")
+    c = []  # (severity, note, stats)
+    def add(sev, opts, *ks):
+        c.append((sev, v.pick(opts), [_stat(S, sd, t, k) for sd, k in ks]))
+    D, O = "def", "off"
+    if R(D, "epa_rush") >= 20:
+        add(R(D, "epa_rush"), ["Run the ball. A patient ground game should keep you ahead of the chains all day.", "Line up and run at them. They haven't held up against it.", "Commit to the run early and see if they can stop it."], (D, "epa_rush"), (D, "stuff_rate"))
+    if R(D, "epa_db") >= 20:
+        add(R(D, "epa_db"), ["Throw on them." + (" The deep shots are there too." if R(D, "expl_pass") >= 18 else " The windows have been open."), "Put it in the air. The coverage hasn't been good enough to scare anyone."], (D, "epa_db"), (D, "expl_pass"))
+    elif R(D, "expl_pass") >= 22:
+        add(R(D, "expl_pass"), ["Take your shots. They can be beaten deep.", "Test them over the top a few times. It tends to work."], (D, "expl_pass"))
+    if R(D, "sack_rate") >= n - 6:
+        add(R(D, "sack_rate") - 2, ["Let routes develop. The pass rush rarely gets home.", "Hold the ball an extra beat. There isn't much of a rush to worry about."], (D, "sack_rate"))
+    if R(D, "third_sr") >= n - 6:
+        add(R(D, "third_sr") - 2, ["Just stay manageable on early downs, because they struggle to get off the field on third."], (D, "third_sr"))
+    if R(D, "rz_td") >= n - 6:
+        add(R(D, "rz_td") - 3, ["Get inside the 20 and go for the touchdown. They give in more often than not.", "Don't settle near the goal line. That's where they break."], (D, "rz_td"))
+    pr, rr = R(O, "epa_db"), R(O, "epa_rush")
     if rr >= 20 and pr < rr - 6:
-        c.append((rr, f"Make them one-dimensional. Their run game is {ordinal(rr)} in EPA per rush, so you can commit extra defenders to coverage."))
+        add(rr, ["Make them one-dimensional. The run isn't a threat, so put the extra defender in coverage.", "Play the pass first. Their run game won't make you pay for it."], (O, "epa_rush"))
     if pr >= 20 and rr < pr - 6:
-        c.append((pr, f"Load the box. Their passing game ({ordinal(pr)} in EPA per dropback) isn't built to punish you for it."))
+        add(pr, ["Load the box. The passing game isn't built to punish you for it.", "Make the quarterback beat you. Stop the run first and live with the rest."], (O, "epa_db"))
     if pr >= 22 and rr >= 22:
-        c.append((min(pr, rr), f"Play it straight: they're {ordinal(pr)} per dropback and {ordinal(rr)} per rush, so they rarely beat a sound defense."))
-    if R("off", "sack_rate") >= n - 7:
-        c.append((R("off", "sack_rate"), f"Get after the quarterback: they allow a sack on {_p1(V('off', 'sack_rate'))} of dropbacks ({_rk(R('off', 'sack_rate'))})."))
-    if R("off", "give_rate") >= n - 7:
-        c.append((R("off", "give_rate") - 1, f"Be opportunistic: they turn it over on {_p1(V('off', 'give_rate'))} of plays ({_rk(R('off', 'give_rate'))})."))
-    if R("off", "explosive") <= 12 and R("off", "success") >= 16:
-        c.append((n - R("off", "explosive") - 4, f"Keep everything in front. They depend on chunk plays ({ordinal(R('off', 'explosive'))} in explosive rate) but are only {ordinal(R('off', 'success'))} in success rate, so taking away the big play stalls drives."))
-    if R("off", "third_sr") >= n - 6:
-        c.append((R("off", "third_sr") - 2, f"Win first and second down: they're {_rk(R('off', 'third_sr'))} on third down ({pct(V('off', 'third_sr'))} success)."))
-    if R("off", "stuff_rate") >= n - 6:
-        c.append((R("off", "stuff_rate") - 3, f"Penetrate against the run: {pct(V('off', 'stuff_rate'))} of their runs are stopped at or behind the line ({_rk(R('off', 'stuff_rate'))})."))
-    if R("off", "rz_td") >= n - 6:
-        c.append((R("off", "rz_td") - 3, f"Bend, don't break: they score touchdowns on only {pct(V('off', 'rz_td'))} of red-zone trips ({_rk(R('off', 'rz_td'))})."))
+        add(min(pr, rr), ["Play it straight. This offense rarely beats a sound defense on its own."], (O, "epa_db"), (O, "epa_rush"))
+    if R(O, "sack_rate") >= n - 7:
+        add(R(O, "sack_rate"), ["Get after the quarterback. The protection doesn't hold up.", "Bring pressure. They have trouble keeping the pocket clean."], (O, "sack_rate"))
+    if R(O, "give_rate") >= n - 7:
+        add(R(O, "give_rate") - 1, ["Go after the ball. They'll give you chances.", "Be patient and wait for the mistake. It usually comes."], (O, "give_rate"))
+    if R(O, "explosive") <= 12 and R(O, "success") >= 16:
+        add(n - R(O, "explosive") - 4, ["Keep everything in front. Without the big play, their drives tend to stall."], (O, "explosive"), (O, "success"))
+    if R(O, "third_sr") >= n - 6:
+        add(R(O, "third_sr") - 2, ["Win first and second down. Third-and-long is where their drives end."], (O, "third_sr"))
+    if R(O, "stuff_rate") >= n - 6:
+        add(R(O, "stuff_rate") - 3, ["Shoot the gaps. Their runs get blown up in the backfield too often."], (O, "stuff_rate"))
+    if R(O, "rz_td") >= n - 6:
+        add(R(O, "rz_td") - 3, ["Bend if you have to. They have trouble punching it in."], (O, "rz_td"))
     c.sort(key=lambda x: -x[0])
-    out = [x[1] for x in c[:4]]
-    if not out:
-        weakest = sorted([(R(side, k), side, k) for side in ("off", "def") for k in ("epa_db", "epa_rush", "explosive", "third_sr", "rz_td")], key=lambda x: -x[0])[0]
-        r, side, k = weakest
-        ph = (OFF_PHRASES if side == "off" else DEF_PHRASES)[k](V(side, k))
-        out.append(f"There's no glaring hole. The least-bad spot to attack is their {ph}, {ordinal(r)}; otherwise you need to win the turnover battle.")
-    return out
+    return [{"text": t_, "stats": [x for x in st if x]} for _, t_, st in c[:4]] or [
+        {"text": "There's no glaring hole. Win the turnover battle and don't give up the big play.", "stats": [x for x in (_stat(S, O, t, "give_rate"), _stat(S, O, t, "explosive"), _stat(S, D, t, "give_rate")) if x]}]
 
 
 # --- matchups ---------------------------------------------------------------------
@@ -368,142 +386,70 @@ def matchups(S, M, t, names, k=5):
 
 def scouting(S, M, t, name, names):
     good, bad = strengths_weaknesses(S, t)
+    said = set()
     return {
-        "offense": offense_identity(S, t, name),
-        "defense": defense_identity(S, t, name),
+        "offense": offense_identity(S, t, name, Voice(t + "o", said)),
+        "defense": defense_identity(S, t, name, Voice(t + "d", said)),
         "strengths": good,
         "weaknesses": bad,
-        "beat": how_to_beat(S, t, name),
+        "beat": how_to_beat(S, t, name, Voice(t + "b", said)),
         "matchups": matchups(S, M, t, names),
     }
 
 
 # --- game preview: strengths and weaknesses in this matchup ----------------------
-# Per unit key: phrases for my offense/defense being good or bad, the label of the
-# opponent's matching unit, and what it means when they meet.
-PV = {
-    "epa_db": dict(
-        og="throwing the ball ({r} in EPA per dropback)", ob="a passing game that hasn't found its footing ({r} in EPA per dropback)",
-        dg="taking away the pass ({r} in EPA per dropback allowed)", db="a leaky pass defense ({r} in EPA per dropback allowed)",
-        ol="in passing offense", dl="against the pass",
-        edge_o="expect {T} to put it in the air early and often", edge_d="they'll struggle to throw their way into this game",
-        risk_o="if {T} fall behind and have to throw, it could get ugly", risk_d="their passing attack will test that secondary all day"),
-    "epa_rush": dict(
-        og="running the ball ({r} in EPA per carry)", ob="a run game that rarely gets going ({r} in EPA per carry)",
-        dg="shutting down the run ({r} in EPA per carry allowed)", db="a soft run defense ({r} in EPA per carry allowed)",
-        ol="in rushing offense", dl="against the run",
-        edge_o="expect {T} to lean on the ground game and shorten the game", edge_d="they could end up one-dimensional",
-        risk_o="don't expect the run game to bail them out", risk_d="they can grind out drives and keep {T}' offense on the sideline"),
-    "explosive": dict(
-        og="hitting big plays ({r} in explosive play rate)", ob="a lack of big plays ({r} in explosive play rate)",
-        dg="keeping everything in front of them ({r} in explosive plays allowed)", db="giving up chunk plays ({r} in explosive plays allowed)",
-        ol="in explosive plays", dl="in big plays allowed",
-        edge_o="the shots downfield should be there", edge_d="they'll have to earn every yard",
-        risk_o="they'll need long, mistake-free drives to score", risk_d="one blown coverage could swing this game"),
-    "sack_rate": dict(
-        og="keeping the quarterback clean (sacked on just {v} of dropbacks, {r})", ob="protection (a sack on {v} of dropbacks, {r})",
-        dg="getting after the quarterback ({v} sack rate, {r})", db="a pass rush that rarely gets home ({v} sack rate, {r})",
-        ol="in pass protection", dl="in sack rate",
-        edge_o="the quarterback should have time to let routes develop", edge_d="it could be a long day for their quarterback",
-        risk_o="the pass rush could wreck drives before they start", risk_d="their quarterback should have all day to throw"),
-    "give_rate": dict(
-        og="taking care of the ball ({r} in turnover rate)", ob="ball security (turnovers on {v} of plays, {r})",
-        dg="taking the ball away ({r} in takeaway rate)", db="a lack of takeaways ({r} in takeaway rate)",
-        ol="in ball security", dl="in takeaways",
-        edge_o="they won't get many free possessions", edge_d="short fields are in play",
-        risk_o="giveaways could decide this one", risk_d="they'll need to win this without turnover luck"),
-    "third_sr": dict(
-        og="moving the chains on third down ({r})", ob="third down ({r} in success rate)",
-        dg="getting off the field on third down ({r})", db="third-down defense ({r})",
-        ol="on third down", dl="in third-down defense",
-        edge_o="drives should stay alive", edge_d="expect plenty of punts",
-        risk_o="third-and-long could be a theme", risk_d="they'll extend drives they have no business extending"),
-    "rz_td": dict(
-        og="finishing drives ({r} in red-zone touchdown rate)", ob="red-zone finishing ({r} in touchdown rate)",
-        dg="tightening up in the red zone ({r})", db="red-zone defense ({r} in touchdown rate allowed)",
-        ol="in the red zone", dl="in red-zone defense",
-        edge_o="trips inside the 20 should turn into touchdowns", edge_d="they may be settling for field goals",
-        risk_o="red-zone trips may turn into field goals", risk_d="drives that reach the 20 are likely to end in touchdowns"),
-    "success": dict(
-        og="staying ahead of the sticks ({r} in success rate)", ob="staying on schedule ({r} in success rate)",
-        dg="winning down to down ({r} in success rate allowed)", db="down-to-down defense ({r} in success rate allowed)",
-        ol="in success rate", dl="in success rate allowed",
-        edge_o="{T} should be able to stay on schedule all day", edge_d="they'll be playing behind the chains",
-        risk_o="expect a lot of second-and-long", risk_d="they should be able to stay on schedule"),
+# unit: (plain name, phrases when good, phrases when bad, what follows when it
+# meets a weak answer, what follows when it meets a strong one)
+UNITS = {
+    "off": {
+        "epa_db": ("the passing game", ["throw the ball well", "move it through the air"], ["have trouble throwing the ball", "don't get much out of the passing game"],
+                   ["expect plenty of passes", "the secondary could be in for a long day"], ["falling behind and having to throw could get ugly", "it could be a hard day for the quarterback"]),
+        "epa_rush": ("the run game", ["run the ball well", "win on the ground"], ["can't get the run going", "rarely get much on the ground"],
+                     ["they should be able to lean on the run", "the ground game could set the terms"], ["don't expect the run to bail them out", "it may be up to the passing game"]),
+        "explosive": ("big plays", ["hit a lot of big plays", "can score from anywhere"], ["don't make many big plays", "have to grind out every yard"],
+                      ["the big plays should be there", "one or two long gains could decide it"], ["they'll need long, clean drives to score", "points could be scarce"]),
+        "sack_rate": ("pass protection", ["protect the quarterback", "keep the pocket clean"], ["have trouble protecting the quarterback", "give up too many sacks"],
+                      ["there should be time to throw", "the quarterback ought to be comfortable"], ["the pass rush could wreck a few drives", "protection could decide the game"]),
+        "give_rate": ("ball security", ["take care of the ball", "rarely turn it over"], ["turn the ball over too often", "are careless with the ball"],
+                      ["don't expect many gifts", "they shouldn't beat themselves"], ["giveaways could decide this one", "one bad throw could swing it"]),
+        "third_sr": ("third down", ["convert on third down", "keep drives alive"], ["struggle on third down", "can't stay on the field on third down"],
+                     ["the drives could be long ones", "the chains should keep moving"], ["the punter could be busy", "third-and-long could be a theme"]),
+        "rz_td": ("the red zone", ["finish drives with touchdowns", "cash in near the goal line"], ["stall in the red zone", "settle for too many field goals"],
+                  ["trips inside the 20 should end in touchdowns", "getting close may be enough"], ["they may be kicking field goals", "points could get left on the field"]),
+        "success": ("staying on schedule", ["stay ahead of the sticks", "win most downs on offense"], ["fall behind the sticks too often", "waste too many downs"],
+                    ["they should be able to stay on schedule", "third downs should be short ones"], ["expect a lot of second-and-long", "playing from behind the sticks could be the story"])},
+    "def": {
+        "epa_db": ("pass defense", ["take away the pass", "cover well"], ["can be thrown on", "have a leaky pass defense"],
+                   ["moving the ball through the air won't be easy", "the other side may have to win it on the ground"], ["that secondary will get tested all day", "it could be a big day for the other quarterback"]),
+        "epa_rush": ("run defense", ["shut down the run", "are stout against the run"], ["can be run on", "have been soft against the run"],
+                     ["the other offense could end up one-dimensional", "the run may not be an option"], ["they could spend a long time on the field", "it could get physical in a way they won't enjoy"]),
+        "explosive": ("limiting big plays", ["keep everything in front of them", "don't give up big plays"], ["give up too many big plays", "let too many plays get behind them"],
+                      ["nothing should come cheap", "every yard will have to be earned"], ["one blown coverage could swing it", "they'll be a missed tackle away from trouble"]),
+        "sack_rate": ("the pass rush", ["get after the quarterback", "rack up sacks"], ["don't get to the quarterback", "have a quiet pass rush"],
+                      ["it could be a long day for the other quarterback", "that pocket may not hold"], ["the other quarterback should have time", "coverage will have to hold up longer than usual"]),
+        "give_rate": ("takeaways", ["take the ball away", "come up with turnovers"], ["rarely force turnovers", "don't take the ball away"],
+                      ["short fields are in play", "a takeaway or two could tilt it"], ["they'll need to win without any gifts", "stops will have to come the hard way"]),
+        "third_sr": ("third-down defense", ["get off the field on third down", "win on third down"], ["can't get off the field on third down", "let teams convert on third down"],
+                     ["there could be a lot of punts", "short drives should be the theme"], ["those drives could go on and on", "they could wear down"]),
+        "rz_td": ("red-zone defense", ["tighten up in the red zone", "make teams settle for field goals"], ["give up touchdowns in the red zone", "break near the goal line"],
+                  ["field goals may be the best the other side can do", "getting close won't be enough"], ["any drive that gets close is likely to end in six", "they can't afford to let drives get deep"]),
+        "success": ("down-to-down defense", ["win down to down on defense", "put offenses behind the sticks"], ["let offenses stay on schedule", "lose too many downs on defense"],
+                    ["the other side could be behind the sticks all day", "long third downs should follow"], ["it could be death by a thousand cuts", "stops could be hard to string together"])},
 }
 
 
-def _pv_items(S, t, o):
-    out = []
-    for k, P in PV.items():
-        for side, oside in (("off", "def"), ("def", "off")):
-            r = _r(S, side, t, k)
-            ro = _r(S, oside, o, k)
-            v = _v(S, side, t, k)
-            out.append({"k": k, "side": side, "r": r, "ro": ro, "v": v, "P": P})
-    return out
-
-
-def _fmt_pv(x, which):
-    v = x["v"]
-    vt = f"{v * 100:.1f}%" if x["k"] in ("sack_rate", "give_rate") else f"{v:.2f}"
-    return x["P"][which].format(r=ordinal(x["r"]), v=vt)
-
-
-def preview(S, t, o, names):
+def preview(S, t, o, names, said=None):
     """Strengths and weaknesses of team t, framed against opponent o."""
     n = S["n"]
     T, O = names[t], names[o]
-    fill = lambda txt: txt.format(T=T, O=O)
-    items = _pv_items(S, t, o)
-
-    # strengths: good units, preferring ones that meet an opponent weakness
-    good = sorted([x for x in items if x["r"] <= 10], key=lambda x: -((n + 1 - x["r"]) + 0.7 * x["ro"]))
-    s = []
-    if good:
-        g = good[:2]
-        ph = [_fmt_pv(x, "og" if x["side"] == "off" else "dg") for x in g]
-        s.append(f"{cap(T)} are at their best " + (f"{ph[0]} and {ph[1]}." if len(ph) > 1 else f"{ph[0]}."))
-        x = g[0]
-        lab = x["P"]["dl" if x["side"] == "off" else "ol"]
-        if x["ro"] >= 20:
-            s.append(f"That's the matchup to watch: {O} rank {ordinal(x['ro'])} {lab}, so {fill(x['P']['edge_o' if x['side'] == 'off' else 'edge_d'])}.")
-        elif x["ro"] <= 10:
-            s.append(f"It's strength on strength, though: {O} rank {ordinal(x['ro'])} {lab}, and whoever wins that battle probably wins the game.")
-        elif len(g) > 1 and g[1]["ro"] >= 20:
-            y = g[1]
-            lab = y["P"]["dl" if y["side"] == "off" else "ol"]
-            s.append(f"The edge is in the second part: {O} rank {ordinal(y['ro'])} {lab}, so {fill(y['P']['edge_o' if y['side'] == 'off' else 'edge_d'])}.")
-        else:
-            s.append(f"{cap(O)} are middle of the pack there ({ordinal(x['ro'])} {lab}), so it's {T}' game to impose.")
-    else:
-        best = sorted(items, key=lambda x: x["r"])[:2]
-        ph = [_fmt_pv(x, "og" if x["side"] == "off" else "dg") for x in best]
-        s.append(f"Nothing {T} do is elite, but their best traits are {ph[0]} and {ph[1]}.")
-    strengths = cap(" ".join(s))
-
-    # weaknesses: bad units, preferring ones the opponent is built to exploit
-    bad = sorted([x for x in items if x["r"] >= n - 9], key=lambda x: -(x["r"] + 0.7 * (n + 1 - x["ro"])))
-    w = []
-    if bad:
-        b = bad[:2]
-        ph = [_fmt_pv(x, "ob" if x["side"] == "off" else "db") for x in b]
-        w.append("The concern is " + (f"{ph[0]}, along with {ph[1]}." if len(ph) > 1 else f"{ph[0]}."))
-        x = b[0]
-        lab = x["P"]["dl" if x["side"] == "off" else "ol"]
-        risk = fill(x["P"]["risk_o" if x["side"] == "off" else "risk_d"])
-        if x["ro"] <= 10:
-            w.append(f"{cap(O)} are built to exploit it ({ordinal(x['ro'])} {lab}), so {risk}.")
-        elif x["ro"] >= 22:
-            w.append(f"The good news: {O} rank just {ordinal(x['ro'])} {lab}, so it may not get exposed this week.")
-        else:
-            w.append(f"{cap(O)} rank {ordinal(x['ro'])} {lab}, so expect them to test it.")
-    else:
-        worst = sorted([x for x in items if x["r"] >= n - 14], key=lambda x: -x["r"])[:1]
-        if worst:
-            x = worst[0]
-            lab = x["P"]["dl" if x["side"] == "off" else "ol"]
-            w.append(f"There aren't many holes to pick at. The closest thing is {_fmt_pv(x, 'ob' if x['side'] == 'off' else 'db')}, and {O} rank {ordinal(x['ro'])} {lab}.")
-        else:
-            w.append(f"It's hard to find a weakness: {T} rank in the top half in everything here. Beating them likely takes turnovers or a big day from the quarterback.")
-    return {"strengths": strengths, "weaknesses": " ".join(w)}
+    items = []
+    for side, oside in (("off", "def"), ("def", "off")):
+        for k, (noun, good, bad, edge, risk) in UNITS[side].items():
+            y = UNITS[oside][k]
+            items.append({"k": k, "side": side, "noun": noun, "good": good, "bad": bad, "vgood": y[1], "vbad": y[2], "edge": edge, "risk": risk,
+                          "r": _r(S, side, t, k), "ro": _r(S, oside, o, k), "n": n, "stats": [_stat(S, side, t, k, t), _stat(S, oside, o, k, o)]})
+    # strengths that meet a weakness first, and weaknesses the opponent can exploit
+    good = sorted([x for x in items if x["r"] <= 10], key=lambda x: -((n + 1 - x["r"]) + .7 * x["ro"]))[:2]
+    bad = sorted([x for x in items if x["r"] >= n - 9], key=lambda x: -(x["r"] + .7 * (n + 1 - x["ro"])))[:2]
+    by = sorted(items, key=lambda x: x["r"])
+    return preview_text(T, O, good, bad, by[:2], by[-1], Voice(t + o, said))

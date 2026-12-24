@@ -13,6 +13,7 @@ import pandas as pd
 
 import predict
 from common import nba_standings, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
+from prose import Voice, stat
 from . import flow, scout, stats as st, story
 
 SPORT = {"id": "nba", "name": "NBA"}
@@ -65,7 +66,7 @@ def _num(x):
 EXTRA_KEYS = {"paint": 1, "fb": 1, "ast_rate": 1, "o_paint": -1, "o_tov_pct": 1, "o_ftr": -1, "o_fb": -1, "drb_pct": 1,
               "fg2_pct": 1, "stl_against_100": -1, "paint_100": 1, "fb_100": 1, "fg3_rate": 1, "o_efg": -1, "o_fg2_pct": -1,
               "o_ast_rate": -1, "stl_100": 1, "o_paint_100": -1, "o_fb_100": -1, "o_fg3_rate": -1, "blk_100": 1, "o_fg3_pct": -1,
-              "o_blk_100": -1, "pts_off_to_100": 1, "o_pts_off_to_100": -1}
+              "o_blk_100": -1, "pts_off_to_100": 1, "o_pts_off_to_100": -1, "o_pts_off_to": -1, "fg3m": 1, "ast": 1}
 
 
 def build(season, out_dir, cache_dir, refresh=False):
@@ -176,6 +177,8 @@ def build(season, out_dir, cache_dir, refresh=False):
     tg["xpts"] = tg["pts"] - 3 * (tg["fg3m"] - tg["fg3a"] * lg["fg3"]) - (tg["ftm"] - tg["fta"] * tg["team"].map(ft_season))
     xo = tg.set_index(["game_id", "team"])["xpts"]
     tg["o_xpts"] = [xo.get((g, o)) for g, o in zip(tg["game_id"], tg["opp"])]
+    lp = {"three": season_to_date_percentiles((3 * (tg["fg3m"] - tg["fg3a"] * lg["fg3"])).to_numpy(dtype=float), weeks_arr, True),
+          "ft": season_to_date_percentiles((tg["ftm"] - tg["fta"] * tg["team"].map(ft_season)).to_numpy(dtype=float), weeks_arr, True)}
     luck_sd = float(np.std((tg["pts"] - tg["o_pts"]) - (tg["xpts"] - tg["o_xpts"]))) or 8.0
     sigma = flow.fit_sigma(pbp)
     tg["_w"] = (tg["pts"] > tg["o_pts"]).astype(int)
@@ -226,8 +229,8 @@ def build(season, out_dir, cache_dir, refresh=False):
             "ot": bool(total > 2880), "periods": {"n": 4, "len": 720, "ot": 300, "total": total},
             "wp": wp, "top": {"wp": top}, "fourth": [],
             "variants": {"all": _game_variant(tg, pg, TP, MED, PP, PMED, idx, teams, gid, dy, box_cols)},
-            "story": _story(tg, pg, TP, idx, teams, score, the, gid, dy, lg, pre_by_week, fl, names),
-            "luck": _luck(tg, idx, teams, luck_sd, lg, ft_season),
+            "story": _story(tg, pg, PP, TP, idx, teams, score, the, gid, dy, lg, pre_by_week, fl, names),
+            "luck": _luck(tg, TP, lp, idx, teams, luck_sd, lg, ft_season),
             "notable": notable.get(gid, []),
             "form": {t: form(t, dy) for t in teams},
             "standings": {t: stand_on(dy).get(t) for t in teams},
@@ -304,7 +307,8 @@ def build(season, out_dir, cache_dir, refresh=False):
         for g in wk:
             if g["preview"] and g["away"] in S.index and g["home"] in S.index:
                 a_, h_ = g["away"], g["home"]
-                pv[g["id"]] = {a_: scout.preview(S, R, a_, h_, the), h_: scout.preview(S, R, h_, a_, the),
+                said = set()
+                pv[g["id"]] = {a_: scout.preview(S, R, a_, h_, the, said), h_: scout.preview(S, R, h_, a_, the, said),
                                "form": {t: form(t, day_of[g["id"].split("_")[-1]]) for t in (a_, h_)}}
             if g["id"] in preds:
                 pv.setdefault(g["id"], {})["pred"] = preds[g["id"]]
@@ -586,19 +590,20 @@ def _game_variant(tg, pg, TP, MED, PP, PMED, idx, teams, gid, week, box_cols):
     }
 
 
-def _star(pg, gid, team):
+def _star(pg, PP, gid, team):
     sub = pg[(pg["game_id"] == gid) & (pg["team"] == team)].sort_values("pts", ascending=False)
     out = {}
     if len(sub):
         r = sub.iloc[0]
-        out["star"] = {"name": r["name"], "pts": r["pts"], "fgm": r["fgm"], "fga": r["fga"], "ts": _num(r["ts"]), "ast": r["ast"]}
+        out["star"] = {"name": r["name"], "pts": r["pts"], "fgm": r["fgm"], "fga": r["fga"], "ts": _num(r["ts"]), "ast": r["ast"],
+                       "p_pts": PP["pts"][r.name], "p_ts": PP["ts"][r.name]}
     if len(sub) > 1 and sub.iloc[1]["pts"] >= 15:
         r = sub.iloc[1]
-        out["support"] = {"name": r["name"], "pts": r["pts"], "ast": r["ast"]}
+        out["support"] = {"name": r["name"], "pts": r["pts"], "ast": r["ast"], "p_pts": PP["pts"][r.name]}
     return out
 
 
-def _story(tg, pg, TP, idx, teams, score, the, gid, week, lg, pre_by_week, fl, names):
+def _story(tg, pg, PP, TP, idx, teams, score, the, gid, week, lg, pre_by_week, fl, names):
     R = {}
     for k, t in enumerate(teams):
         i = idx[k]
@@ -609,39 +614,49 @@ def _story(tg, pg, TP, idx, teams, score, the, gid, week, lg, pre_by_week, fl, n
             P, rk = pre_by_week[week]
             if t in P.index:
                 pre = {"ortg": float(P.at[t, "ortg"]), "fg3_pct": float(P.at[t, "fg3_pct"])}
+                pre.update({"p_" + c: round(float((P[c] < P.at[t, c]).sum()) / max(1, len(P) - 1) * 100) for c in ("ortg", "fg3_pct")})
                 pre_rank = int(rk[t])
-        R[t] = {"name": the[t], "r": r, "p": p, "pre": pre, "pre_rank": pre_rank, "lg": lg, **_star(pg, gid, t)}
+        R[t] = {"name": the[t], "r": r, "p": p, "pre": pre, "pre_rank": pre_rank, "lg": lg, "won": score[k] > score[1 - k], **_star(pg, PP, gid, t)}
     a, h = teams
     order = [a, h] if score[0] >= score[1] else [h, a]
     opp = {a: h, h: a}
-    used = []
+    used, said = set(), set()  # quotes and phrasings already used in this game
 
-    def item(res, seed):
-        text, theme = res
-        q = story.quote(theme, seed, used)
-        used.append(q)
-        return {"text": text, "quote": q}
+    def item(write, t, side):
+        x = write(R[t], R[opp[t]], Voice(gid + t + side, said))
+        q = story.quote(x.pop("keys"), gid + t + side, used)
+        used.add(q)
+        return {**x, "quote": q}
 
-    return {"key": story.key_story(R, names, score, fl),
-            "offense": [item(story.offense(R[t], R[opp[t]]), gid + t + "o") for t in order],
-            "defense": [item(story.defense(R[t], R[opp[t]]), gid + t + "d") for t in order]}
+    return {"key": story.key_story(R, names, score, fl, Voice(gid + "k", said)),
+            "offense": [item(story.offense, t, "o") for t in order],
+            "defense": [item(story.defense, t, "d") for t in order]}
 
 
-def _luck(tg, idx, teams, sd, lg, ft_season):
+def _luck(tg, TP, lp, idx, teams, sd, lg, ft_season):
     out = {"expected": [], "teams": [], "facts": []}
+    said = set()
     for k, i in enumerate(idx):
         r = tg.loc[i]
         out["expected"].append(round(float(r["xpts"]), 1))
         three = 3 * (r["fg3m"] - r["fg3a"] * lg["fg3"])
         ft = r["ftm"] - r["fta"] * ft_season[r["team"]]
-        f = []
+        fs = []
+        say = Voice(f"{r['game_id']}{r['team']}luck", said)
+        if abs(three) >= 6 or abs(ft) >= 3:
+            big, what = (three, "threes") if abs(three) >= abs(ft) else (ft, "free throws")
+            how = (["got a gift from the shooting gods", "ran hot", "had the bounces go their way"] if big > 0 else ["ran cold", "got no favors from the rim", "left points out there"])
+            f = f"{say.pick(how)}: their {what} were worth about {abs(round(big))} points {'more' if big > 0 else 'fewer'} than expected"
+            other, ow = (ft, "free throws") if what == "threes" else (three, "threes")
+            if abs(other) >= 3:
+                f += f", {'and' if other * big > 0 else 'though'} the {ow} {'added' if other > 0 else 'cost them'} another {abs(round(other))}" if other * big > 0 else f", though the {ow} {'gave back' if other > 0 else 'took back'} {abs(round(other))}"
+        else:
+            f = say.pick(["shot about the way you'd expect, so luck had little to do with their score", "got what their shots deserved", "had no real shooting luck either way", "shot close to the usual percentages, no breaks in either direction"])
         if r["fg3a"]:
-            f.append(f"made {int(r['fg3m'])} of {int(r['fg3a'])} threes ({r['fg3_pct'] * 100:.0f}%, league {lg['fg3'] * 100:.0f}%): "
-                     f"{'+' if three >= 0 else '−'}{abs(three):.1f} points against average shooting")
+            fs += [stat("3PT", f"{int(r['fg3m'])}/{int(r['fg3a'])}", "text", TP["fg3_pct"][i]), stat("3PT luck", float(three), "signed1", lp["three"][i])]
         if r["fta"]:
-            f.append(f"{int(r['ftm'])} of {int(r['fta'])} free throws (season {ft_season[r['team']] * 100:.0f}%): "
-                     f"{'+' if ft >= 0 else '−'}{abs(ft):.1f}")
-        out["facts"].append("; ".join(f))
+            fs += [stat("FT", f"{int(r['ftm'])}/{int(r['fta'])}", "text", TP["ft_pct"][i]), stat("FT luck", float(ft), "signed1", lp["ft"][i])]
+        out["facts"].append({"text": f, "stats": [x for x in fs if x]})
     m = out["expected"][0] - out["expected"][1]
     phi = lambda x: 0.5 * (1 + math.erf(x / math.sqrt(2)))
     out["win_prob"] = [round(phi(m / sd), 3), round(phi(-m / sd), 3)]
