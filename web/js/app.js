@@ -60,6 +60,21 @@ document.addEventListener('click', e => {
   if (nav.stack.length >= 2 && nav.stack.at(-2) === a.getAttribute('href') && a.getAttribute('href') !== cur()) { e.preventDefault(); leaving = scrollY; history.back(); }
 });
 
+// A Back button on every page after the first: returns to the page before
+// (box score -> player -> Back -> the box score, where you were scrolled).
+// It works from the app's own trail, so it doesn't depend on browser history.
+function backButton() {
+  const prev = nav.stack.at(-2);
+  if (!prev || prev === cur()) return;
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'backbtn'; b.textContent = 'Back';
+  b.title = 'Back to the page you were on';
+  b.addEventListener('click', () => { leaving = scrollY; location.hash = prev; });
+  const cr = app.querySelector('.crumbs');
+  if (cr) cr.prepend(b);
+  else { const bar = document.createElement('div'); bar.className = 'backbar'; bar.append(b); app.prepend(bar); }
+}
+
 let lastSport = null;
 try { lastSport = localStorage.getItem('bsl-sport'); } catch {}
 
@@ -99,6 +114,7 @@ async function route() {
       default: await board(ctx, season, r.week);
     }
     tidy(app, r.view);
+    backButton();
     if (back && nav.pos[h] != null) scrollTo({ top: nav.pos[h], behavior: 'instant' });
   } catch (e) {
     console.error(e);

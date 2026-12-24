@@ -1,5 +1,5 @@
 {
-"css/app.css": "ca0aeae6cd07841fb4a4d16c56475c7f21d6bb9f002500fced13ce0fdfac6946",
+"css/app.css": "5d6735eb75c4a2a57c63a0dd7031ce48b0b1cffa3d2d7c42ad1ab4256e429ac6",
 "data/cfb/2025/fourth_model.json": "d4c510bcd4a6aeab4fdabbfe290a238db6670646780f4aad66200025793e334e",
 "data/cfb/2025/games/week_01.json": "60e04f9c5fb4b9a939386f4424a0dc64a3c05151b4111928e43cd094432f9e70",
 "data/cfb/2025/games/week_02.json": "0ef57c7e5746e649789edb99a0b011a5882d3bc0961574cb2cda6a827ca145c5",
@@ -413,7 +413,7 @@
 "data/nhl/2027/previews.json.gz": "70cf79881ae308006d964a64451fcd242c39a6e6863caa85b7380bc998042c54",
 "data/nhl/2027/teams.json.gz": "017d29de06ec76a47cd377c90480c72fbdc37da0e5c8bb113446286e0e5b2162",
 "index.html": "1df3811470c141a3d2741a48c53330c3adb3a202dbd648bf1efcb0d404350688",
-"js/app.js": "8727e59b7c8e7f2a6c5018bfaa1daabb7d730ce27f25b757040a0da2d2475f3a",
+"js/app.js": "7d0ad1c5e7dea4b89cc63f0b1efd6b78b878e8b0e8f22d607d549b1be5fd738d",
 "js/collapse.js": "89f8b2f2eb6f5b50dd9841e4d4fed29a236e81fd6a0cf6d32fc7f954de12afbb",
 "js/format.js": "30536d1ebfcc8216026bad9f6c49e86ee7861309a2ff29f9aaeb13301296eb9f",
 "js/search.js": "72829acb60fb056439db1413cfd9dd98b917c5100a2e66627d1bb9129ce30290",

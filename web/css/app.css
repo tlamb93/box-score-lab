@@ -594,3 +594,11 @@ body.srch-open{overflow:hidden}
 .side .seed.in{background:rgba(22,163,74,.55);color:#fff}
 .side .seed b,.side .seed>span{display:block}
 .side .seed b{font-weight:700}
+.backbtn{font:inherit;font-size:14px;font-weight:700;cursor:pointer;color:#0f172a;background:#fff;border:1px solid #fff;border-radius:999px;padding:6px 14px 6px 11px;line-height:1.2;display:inline-flex;align-items:center;gap:6px}
+.backbtn::before{content:'←';font-size:15px;line-height:1}
+.backbtn:hover{background:#e6ecf5}
+.backbtn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.crumbs .backbtn{margin-right:4px}
+.backbar{margin:10px 0 4px}
+.backbar .backbtn{color:#fff;background:#0f172a;border-color:#0f172a}
+.backbar .backbtn:hover{background:#1e293b}
