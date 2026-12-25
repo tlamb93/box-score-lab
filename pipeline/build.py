@@ -50,10 +50,12 @@ def main():
     manifest_path = os.path.join(args.out, "manifest.json")
     # merge with the existing manifest: a fresh checkout rebuilds only the
     # current seasons, and older ones stay listed (they are already online)
-    old = {}
+    old, old_gz = {}, {}
     if os.path.exists(manifest_path):
         with open(manifest_path) as f:
-            old = {x["id"]: x["seasons"] for x in json.load(f).get("sports", [])}
+            sports = json.load(f).get("sports", [])
+        old = {x["id"]: x["seasons"] for x in sports}
+        old_gz = {x["id"]: x.get("gz", []) for x in sports}
     manifest = {"sports": []}
     for sid in SPORTS:
         sdir = os.path.join(args.out, sid)
@@ -61,7 +63,8 @@ def main():
         seasons = sorted(have | set(old.get(sid, [])), reverse=True)
         if seasons:
             m = get(sid).SPORT
-            gz = [s for s in seasons if os.path.exists(os.path.join(sdir, str(s), "index.json.gz"))]
+            # a season that isn't in this checkout is stored online the way it was before
+            gz = [s for s in seasons if os.path.exists(os.path.join(sdir, str(s), "index.json.gz")) or (s not in have and s in old_gz.get(sid, []))]
             manifest["sports"].append({"id": sid, "name": m["name"], "seasons": seasons, "gz": gz})
     with open(manifest_path, "w") as f:
         json.dump(manifest, f, indent=1)

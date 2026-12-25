@@ -6,6 +6,7 @@ Games: every game with an FBS team. Percentiles, ranks and team pages use
 FBS teams only, and the season-to-date percentile pools hold FBS-vs-FBS
 games only, so a blowout of an FCS team doesn't count as a normal game.
 """
+import gzip
 import os
 import time
 import json
@@ -51,10 +52,73 @@ def _info(season, cache_dir, refresh):
     raise SystemExit("cfb: no team info")
 
 
+POST_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?seasontype=3&groups=80&limit=300&dates={s}"
+
+
+def _postseason(season, cache_dir):
+    """ESPN's bowl and playoff games (FBS), played or not, as schedule rows.
+    Cached for 3 hours; offline -> the cached copy, else None."""
+    path = os.path.join(cache_dir, "cfb", f"postseason_{season}.json")
+    if not os.path.exists(path) or time.time() - os.path.getmtime(path) > 3 * 3600:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            req = urllib.request.Request(POST_URL.format(s=season), headers={"User-Agent": "box-score-lab"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = r.read()
+            if data[:2] == b"\x1f\x8b":  # sometimes gzipped without being asked
+                data = gzip.decompress(data)
+            json.loads(data)
+            with open(path + ".part", "wb") as fh:
+                fh.write(data)
+            os.replace(path + ".part", path)
+        except Exception as e:
+            print("cfb: no postseason schedule from ESPN -", e)
+    if not os.path.exists(path):
+        return None
+    with open(path) as fh:
+        events = json.load(fh).get("events", [])
+    rows = []
+    for e in events:
+        c = e["competitions"][0]
+        if e["season"]["year"] != season or c["status"]["type"]["name"] in ("STATUS_CANCELED", "STATUS_POSTPONED"):
+            continue
+        side = {x["homeAway"]: x for x in c["competitors"]}
+        h, a = side["home"], side["away"]
+        odds = (c.get("odds") or [None])[0] or {}
+        final = c["status"]["type"]["name"] == "STATUS_FINAL"
+        rows.append({"game_id": int(e["id"]), "season_type": 3, "week": 1, "game_date": e["date"], "status": c["status"]["type"]["name"],
+                     "home_id": int(h["team"]["id"]), "away_id": int(a["team"]["id"]),
+                     "home_abbreviation": h["team"].get("abbreviation", "TBD"), "away_abbreviation": a["team"].get("abbreviation", "TBD"),
+                     "home_score": float(h["score"]) if final else np.nan, "away_score": float(a["score"]) if final else np.nan,
+                     "venue": (c.get("venue") or {}).get("fullName"), "neutral_site": bool(c.get("neutralSite")),
+                     "bowl": next((n["headline"] for n in c.get("notes", []) if n.get("headline")), None),
+                     "line": odds.get("spread"), "total": odds.get("overUnder")})
+    return pd.DataFrame(rows) if rows else None
+
+
+def _add_postseason(s, season, cache_dir):
+    """The schedule file lists only finished games: add the bowl and playoff
+    games still to come from ESPN, with every bowl's name and betting line."""
+    p = _postseason(season, cache_dir)
+    if p is None:
+        return s
+    ids = s["game_id"].astype(int)
+    extra = p.set_index("game_id")[["bowl", "line", "total"]]
+    s = s.assign(**{k: ids.map(extra[k]).to_numpy() for k in extra})
+    new = p[~p["game_id"].isin(set(ids))].copy()
+    new["game_date"] = pd.to_datetime(new["game_date"], utc=True)
+    if s["game_date"].dtype == object or pd.api.types.is_string_dtype(s["game_date"]):
+        new["game_date"] = new["game_date"].dt.strftime("%Y-%m-%dT%H:%MZ")
+    return pd.concat([s, new], ignore_index=True)
+
+
 def _schedule(season, info, cache_dir, refresh, current):
     s = _load("sched", season, cache_dir, refresh, current)
+    if current:
+        s = _add_postseason(s, season, cache_dir)
     fbs = set(info.loc[info["classification"] == "fbs", "team_id"])
-    s = s[s["home_id"].isin(fbs) | s["away_id"].isin(fbs)].copy()
+    # playoff games whose teams aren't known yet have negative ids at ESPN
+    s = s[s["home_id"].isin(fbs) | s["away_id"].isin(fbs) | ((s["home_id"] < 0) & (s["away_id"] < 0))].copy()
     s["game_id"] = s["game_id"].astype(int)
     post = s["season_type"] == 3
     last_reg = int(s.loc[~post, "week"].max())
@@ -70,7 +134,9 @@ def _frame(season, info, sched, cache_dir, refresh, current):
     raw = raw.copy()
     raw["game_id"] = raw["game_id"].astype(int)
     ids = {g: (w, t) for g, w, t in zip(sched["game_id"], sched["wk"], sched["type"])}
-    return adapt.adapt(raw, ids, adapt.team_codes(info), season)
+    fin = sched[sched["status"] == "STATUS_FINAL"].dropna(subset=["home_score", "away_score"])
+    finals = {g: (h, v) for g, h, v in zip(fin["game_id"], fin["home_score"], fin["away_score"])}
+    return adapt.adapt(raw, ids, adapt.team_codes(info), season, finals)
 
 
 def _save(df, path):
@@ -162,7 +228,7 @@ def _shard_name(conf):
 
 def build(season, out_dir, cache_dir, refresh=False):
     import shutil
-    current = season >= datetime.now().year
+    current = season >= (datetime.now() - pd.Timedelta(days=212)).year  # a season runs into January
     info = _info(season, cache_dir, refresh)
     codes = adapt.team_codes(info)
     sched, last_reg = _schedule(season, info, cache_dir, refresh, current)
@@ -204,7 +270,12 @@ def build(season, out_dir, cache_dir, refresh=False):
         final = row["status"] == "STATUS_FINAL" and not pd.isna(row["home_score"])
         spread = sp["spread"].get(gid) if len(sp) else np.nan
         tot = sp["over_under"].get(gid) if len(sp) else np.nan
-        rows.append({"game_id": g, "season": season, "week": int(row["wk"]), "gameday": when.strftime("%Y-%m-%d"),
+        if pd.isna(spread):
+            spread = row.get("line", np.nan)
+        if pd.isna(tot):
+            tot = row.get("total", np.nan)
+        bowl = row.get("bowl")
+        rows.append({"game_id": g, "bowl": bowl if isinstance(bowl, str) else None, "season": season, "week": int(row["wk"]), "gameday": when.strftime("%Y-%m-%d"),
                      "gametime": when.strftime("%H:%M"), "away_team": a, "home_team": h,
                      "home_score": float(row["home_score"]) if final else np.nan,
                      "away_score": float(row["away_score"]) if final else np.nan,
@@ -265,7 +336,7 @@ def build(season, out_dir, cache_dir, refresh=False):
             "preview": not fin and g["home_team"] in fbs_set and g["away_team"] in fbs_set,
             "spread": None if pd.isna(g["spread_line"]) else float(g["spread_line"]),
             "total": None if pd.isna(g["total_line"]) else float(g["total_line"]),
-            "venue": g["stadium"], "neutral": g["neutral"], **nfl._proj(preds.get(g["game_id"])),
+            "venue": g["stadium"], "bowl": g["bowl"], "neutral": g["neutral"], **nfl._proj(preds.get(g["game_id"])),
         })
     write_json(os.path.join(base, "index.json"), {
         "sport": "cfb", "season": season,

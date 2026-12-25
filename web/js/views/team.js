@@ -1,6 +1,6 @@
 import { esc, fmt, chip, ord } from '../format.js';
 import { pbars, pills, res } from '../collapse.js';
-import { get, teamLogs, badge, H, crumbs, seasonOpts, seasonName, state, redraw, toolbar, bindToolbar, bindJumps, liveChart, drawSeason, drawRadar, fpLegend, teamName, meta, writeup, statChips } from '../ui.js';
+import { get, teamLogs, NotFound, winSeg, bindWin, badge, H, crumbs, seasonOpts, seasonName, state, redraw, toolbar, bindToolbar, bindJumps, liveChart, drawSeason, drawRadar, fpLegend, teamName, meta, writeup, statChips } from '../ui.js';
 
 const avg = (gs, k) => { const v = gs.map(g => g[k]).filter(x => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
 const variant = t => t.sections[state.neutral && t.sections.neutral ? 'neutral' : 'all'];
@@ -9,7 +9,6 @@ const find = (t, key, title) => {
 };
 const ranked = (r, n = 30) => `${chip(r.cell, r.fmt, meta(r.label, '', { of: `${n} teams` }))}${r.cell.rank ? `<span class="rank">#${r.cell.rank}</span>` : ''}`;
 
-const WINDOWS = [0, 5, 10, 15];
 // Player box score columns, summed up for the whole team
 const BOX = new Set(['Box Score', 'Skaters', 'Goalies', 'Passing', 'Rushing', 'Receiving']);
 
@@ -48,13 +47,6 @@ async function loadWindow(ctx, season, data) {
   if (recent) recent.hockey = ctx.sport === 'nhl';
   return { view: windowed(data, recent, state.win), short: !recent?.w?.[state.win] };
 }
-const winSeg = () => `<div class="seg" role="group" aria-label="Games included">${WINDOWS.map(n => `<button type="button" id="w-${n}" data-w="${n}" aria-pressed="${state.win === n}">${n ? `Last ${n}` : 'Season'}</button>`).join('')}</div>`;
-const bindWin = rerender => document.querySelectorAll('[data-w]').forEach(b => b.addEventListener('click', () => {
-  if (state.win === +b.dataset.w) return;
-  state.win = +b.dataset.w;
-  redraw(rerender, b.id);
-}));
-
 export async function teams(ctx, season) {
   const { sport, app } = ctx;
   const [idx, full] = await Promise.all([get(`data/${sport}/${season}/index.json`), get(`data/${sport}/${season}/teams.json`)]);
@@ -98,7 +90,7 @@ export async function team(ctx, season, t) {
     get(`data/${sport}/${season}/players.json`)]);
   const logs = await teamLogs(sport, season, t, pl).catch(() => ({}));
   const T = idx.teams;
-  if (!full.teams[t]) throw new Error(`no team ${t}`);
+  if (!full.teams[t]) throw new NotFound(T[t] ? 'No page for this team' : 'Team not found', T[t] ? `${teamName(t, T)} doesn’t have a team page${sport === 'cfb' ? ': only FBS teams do' : ''}.` : `There’s no ${ctx.S.name} team “${t}” in the ${seasonName(ctx.S, season)} season.`);
   const { view: data, short } = await loadWindow(ctx, season, full);
   const d = data.teams[t], fullRecord = full.teams[t].record;
   const win = short ? 0 : state.win;

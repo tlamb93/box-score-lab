@@ -19,6 +19,7 @@ def passers(pbp):
         "cmp": g["complete_pass"].sum(),
         "att": g.size(),
         "cpoe": g["cpoe"].mean(),
+        "cpoe_n": g["cpoe"].count(),
         "pass_yds": g["passing_yards"].sum(),
         "td": g["pass_touchdown"].sum(),
         "int": g["interception"].sum(),
@@ -52,7 +53,11 @@ def passers(pbp):
         dg = d.groupby(["game_id", "passer_id"])
         x = pd.DataFrame({
             "ttt": dg["time_to_throw"].mean(),
+            "ttt_n": dg["time_to_throw"].count(),
             "press": dg["pr"].mean(),
+            "press_n": dg.size(),
+            "epa_press_n": dg["pr"].sum(),
+            "epa_clean_n": dg.size() - dg["pr"].sum(),
             "epa_clean": d[d["pr"] == 0].groupby(["game_id", "passer_id"])["qb_epa"].mean(),
             "epa_press": d[d["pr"] == 1].groupby(["game_id", "passer_id"])["qb_epa"].mean(),
         })
@@ -111,6 +116,7 @@ def receivers(pbp):
         "rec": g["complete_pass"].sum(),
         "rec_yds": g["receiving_yards"].sum(),
         "adot": g["air_yards"].mean(),
+        "adot_n": g["air_yards"].count(),
         "air": g["air_yards"].sum(),
         "yac": g["yac"].sum(),
         "yacoe": g["yacoe"].sum(),
@@ -123,6 +129,35 @@ def receivers(pbp):
     out["epa_tgt"] = out["epa"] / out["tgt"]
     out["air_share"] = np.where(ta > 0, out["air"].to_numpy() / np.where(ta > 0, ta, 1), np.nan)
     return out
+
+
+def combine(sub, cols):
+    """One player's line over several of their player-games (rows of the tables
+    above): counts add up, rates are worked out again from what is under them."""
+    tot = lambda k: float(sub[k].sum())
+    ratio = lambda a, b: tot(a) / tot(b) if tot(b) else None
+    share = lambda k, part: _over(tot(part), (sub[part] / sub[k].where(sub[k] > 0)).sum())  # the team's total is part / share
+    rate = {
+        "cmp_att": lambda: f"{int(tot('cmp'))}/{int(tot('att'))}", "cmp_pct": lambda: ratio("cmp", "att"),
+        "epa_play": lambda: ratio("epa", "plays"), "ypc": lambda: ratio("rush_yds", "rush"),
+        "epa_rush": lambda: ratio("epa", "rush"), "epa_tgt": lambda: ratio("epa", "tgt"),
+        "tgt_share": lambda: share("tgt_share", "tgt"), "air_share": lambda: share("air_share", "air"),
+    }
+    out = []
+    for k, _, _, _ in cols:
+        if k not in sub:
+            out.append(None)
+        elif k in rate:
+            out.append(rate[k]())
+        elif f"{k}_n" in sub:
+            out.append(_over((sub[k] * sub[f"{k}_n"]).sum(), sub[f"{k}_n"].sum()))
+        else:
+            out.append(tot(k))
+    return out
+
+
+def _over(a, b):
+    return float(a) / float(b) if b else None
 
 
 # (key, label, format, direction)  direction 0 = not coloured

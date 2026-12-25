@@ -1,12 +1,16 @@
 import { esc, chip, fmt, ord } from './format.js';
 import { collapsibles } from './collapse.js';
+import { define } from './glossary.js';
 
+export const WINDOWS = [0, 5, 10, 15];
 export const state = { pct: false, neutral: false, win: 0, tview: '' };  // win: team pages' last-N filter, 0 = season
 try {
   state.pct = localStorage.getItem('pctMode') === '1';
   state.neutral = localStorage.getItem('neutral') === '1';
+  const w = +localStorage.getItem('lastN');
+  if (WINDOWS.includes(w)) state.win = w;
 } catch {}
-const save = () => { try { localStorage.setItem('pctMode', state.pct ? '1' : '0'); localStorage.setItem('neutral', state.neutral ? '1' : '0'); } catch {} };
+const save = () => { try { localStorage.setItem('pctMode', state.pct ? '1' : '0'); localStorage.setItem('neutral', state.neutral ? '1' : '0'); localStorage.setItem('lastN', state.win); } catch {} };
 
 const cache = new Map();
 // Seasons whose data files are stored gzipped (path prefixes, from the manifest).
@@ -35,7 +39,15 @@ export function get(path) {
 export function badge(team, teams, size = '') {
   const t = teams?.[team] || { color: '#555', alt: '#999' };
   const n = String(team ?? '').length;
-  return `<span class="badge ${size}${n >= 4 ? ' l4' : ''}" style="background:${esc(t.color)};--alt:${esc(t.alt)}" aria-hidden="true">${esc(team)}</span>`;
+  const L = lum(t.color);
+  return `<span class="badge ${size}${n >= 4 ? ' l4' : ''}${L != null && 1.05 / (L + 0.05) < 3 ? ' dk' : ''}" style="background:${esc(t.color)};--alt:${esc(t.alt)}" aria-hidden="true">${esc(team)}</span>`;
+}
+// WCAG luminance: white letters are hard to read on light team colours
+function lum(c) {
+  const p = rgb(c);
+  if (!p) return null;
+  const [r, g, b] = p.map(x => (x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 // A team's player logs; college puts many teams in one file (players.json shards).
 export async function teamLogs(sport, season, t, pl) {
@@ -43,6 +55,15 @@ export async function teamLogs(sport, season, t, pl) {
   if (!sh) return get(`data/${sport}/${season}/players/${t}.json`);
   return (await get(`data/${sport}/${season}/players/${sh}.json`))[t] || {};
 }
+// Thrown by a page when its link points at something that isn't there. The
+// message is written for the reader; the router adds the ways out.
+export class NotFound extends Error {
+  constructor(title, message) { super(message); this.title = title; }
+}
+// A player's season line from their logs with each team ([{games, season, total?}]).
+// Traded NBA and NHL players have a "total" over all their teams; football's
+// "season" already covers them all.
+export const seasonLine = parts => parts.find(x => x?.total)?.total || parts.find(x => x?.season)?.season;
 // Two teams with similar colours: give the home team its alternate colour
 // (or a neutral grey) so charts and bars can tell them apart.
 const rgb = c => { const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
@@ -89,8 +110,9 @@ export function toolbar(compareText, neutral = true) {
 }
 // Draw the page again in place: same scroll position, focus back on the control used.
 export function redraw(rerender, focusId) {
-  const y = scrollY;
+  const y = scrollY, sorts = sortsNow();
   return rerender().then(() => {
+    restoreSorts(sorts);
     tidy(document.getElementById('app'));
     document.dispatchEvent(new Event('bsl-redraw'));
     scrollTo({ top: y, behavior: 'instant' });
@@ -110,6 +132,14 @@ export function bindToolbar(rerender) {
     redraw(rerender, 'nm');
   });
 }
+
+// The Season / Last 5 / 10 / 15 switch on the team and player pages.
+export const winSeg = () => `<div class="seg" role="group" aria-label="Games included">${WINDOWS.map(n => `<button type="button" id="w-${n}" data-w="${n}" aria-pressed="${state.win === n}">${n ? `Last ${n}` : 'Season'}</button>`).join('')}</div>`;
+export const bindWin = rerender => document.querySelectorAll('[data-w]').forEach(b => b.addEventListener('click', () => {
+  if (state.win === +b.dataset.w) return;
+  state.win = +b.dataset.w; save();
+  redraw(rerender, b.id);
+}));
 
 // Section links inside a page must not change the route hash.
 export function bindJumps(root) {
@@ -200,7 +230,7 @@ export function drawTrend(el, w, { games, color }) {
 /* ---------- tap-to-explain popover ---------- */
 let glossary = {};
 export function setGlossary(g) { glossary = g || {}; }
-const defOf = l => glossary[l] || glossary[l.replace(/ \/ game$/, '').replace(/ allowed$/, '')] || '';
+const defOf = l => define(glossary, l);
 
 let pop;
 function closePop() { pop?.remove(); pop = null; }
@@ -354,7 +384,34 @@ const cellKey = td => {
   const n = parseFloat(t.replace(/^−/, '-').replace(/[+%,]/g, ''));
   return /^[-−+]?\.?\d/.test(t) && !Number.isNaN(n) ? n : t.toLowerCase();
 };
+// Which column each table is sorted by, to carry a sort over when a page redraws
+// in place. Tables are matched by the section they sit in and their place in it.
+const sortables = () => {
+  const seen = {};
+  return [...document.querySelectorAll('#app table.pt:not(.bd):not(.sthc)')].map(table => {
+    const k = table.closest('section')?.id || '';
+    seen[k] = (seen[k] || 0) + 1;
+    return { key: `${k}:${seen[k]}`, table };
+  });
+};
+function sortsNow() {
+  return sortables().flatMap(({ key, table }) => {
+    const th = table.querySelector('thead th[aria-sort]');
+    return th ? [{ key, label: th.textContent, dir: th.getAttribute('aria-sort') }] : [];
+  });
+}
+function restoreSorts(sorts) {
+  if (!sorts.length) return;
+  const now = sortables();
+  for (const s of sorts) {
+    const th = [...(now.find(x => x.key === s.key)?.table.querySelectorAll('thead th') || [])].find(h => h.textContent === s.label);
+    for (let i = 0; th && i < 2 && th.getAttribute('aria-sort') !== s.dir; i++) th.click();
+  }
+}
 export function enableSorting(root = document) {
+  root.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('table.pt:not(.bd) > thead th')) { e.preventDefault(); e.target.click(); }
+  });
   root.addEventListener('click', e => {
     const th = e.target.closest('table.pt:not(.bd) > thead th');
     if (!th || e.target.closest('a,button')) return;
@@ -447,6 +504,7 @@ export function stickyHeads(root) {
     const sync = () => {
       ct.innerHTML = '';
       const head = table.tHead.cloneNode(true);
+      head.querySelectorAll('[tabindex]').forEach(th => th.removeAttribute('tabindex'));
       ct.append(head);
       const src = table.tHead.rows[0].cells, dst = head.rows[0].cells;
       ct.style.width = table.offsetWidth + 'px';
@@ -471,6 +529,7 @@ export function stickyHeads(root) {
 /* ---------- tidy: run after every page renders ----------
    Long explanatory notes fold behind "How to read this". */
 export function tidy(root, view) {
+  root.querySelectorAll('table.pt:not(.bd):not(.sthc) > thead th').forEach(th => { th.tabIndex = 0; });
   root.querySelectorAll('.card > p.note, #body > p.note').forEach(n => {
     if (n.closest('details') || n.textContent.length < 170 || n.classList.contains('warn')) return;
     const d = document.createElement('details');

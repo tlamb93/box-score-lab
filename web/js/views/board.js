@@ -1,10 +1,11 @@
 import { esc, fmt, updatedText, shortName } from '../format.js';
-import { get, badge, H, seasonOpts, staleBanner } from '../ui.js';
+import { get, NotFound, badge, H, seasonOpts, seasonName, staleBanner } from '../ui.js';
 
 export async function board(ctx, season, week) {
   const { sport, S, app } = ctx;
   const idx = await get(`data/${sport}/${season}/index.json`);
   if (idx.days) return dayBoard(ctx, season, idx, week);
+  if (week && !idx.weeks.some(w => w.week === week)) throw new NotFound('No games here', `The ${season} ${S.name} season has no games for that link.`);
   const wk = idx.weeks.find(w => w.week === week) || idx.weeks.find(w => w.week === idx.current_week) || idx.weeks[0];
   document.title = `${S.name} ${wk.label} · Box Score Lab`;
   const finals = wk.games.filter(g => g.status === 'final').length;
@@ -62,7 +63,12 @@ export async function board(ctx, season, week) {
   };
   if (conf_) { conf_.onchange = filter; filter(); }
   bindLeaders(app);
-  document.getElementById('season').onchange = e => { location.hash = `${sport}-${e.target.value}`; };
+  // another season: the same week there (bowls by name, since the number moves), if it has one
+  document.getElementById('season').onchange = async e => {
+    const y = +e.target.value, ws = (await get(`data/${sport}/${y}/index.json`).catch(() => null))?.weeks || [];
+    const to = ws.find(w => w.label === wk.label) || ws.find(w => w.week === wk.week);
+    location.hash = H.board(sport, y, to?.week).slice(1);
+  };
   centerChip(app.querySelector('.weeks [aria-current]'));
 }
 
@@ -92,6 +98,7 @@ function dayBoard(ctx, season, idx, date) {
   const { sport, S, app } = ctx;
   const days = idx.days;
   const i0 = days.findIndex(d => d.date === date);
+  if (date && i0 < 0) throw new NotFound('No games here', `There are no ${S.name} games on ${date} in the ${seasonName(S, season)} season.`);
   const i = i0 >= 0 ? i0 : Math.max(0, days.findIndex(d => d.date === idx.current_day));
   const day = days[i];
   const finals = day.games.filter(g => g.status === 'final').length;
@@ -117,7 +124,14 @@ function dayBoard(ctx, season, idx, date) {
   <section class="ggrp"><div class="games">${games.map(g => card(sport, g, idx.teams)).join('')}</div></section>
   ${day.leaders ? leaders(sport, season, day, idx.teams, `${day.short} Leaders`).replace('class="wl"', 'class="wl wide"') : finals ? '' : '<p class="note wl">Leaders appear here once games go final.</p>'}`;
   bindLeaders(app);
-  document.getElementById('season').onchange = e => { location.hash = `${sport}-${e.target.value}`; };
+  // another season: the same calendar day there, or the nearest one with games
+  document.getElementById('season').onchange = async e => {
+    const y = +e.target.value, ds = (await get(`data/${sport}/${y}/index.json`).catch(() => null))?.days || [];
+    const want = +new Date(`${+day.date.slice(0, 4) + y - season}${day.date.slice(4)}T12:00:00`);
+    const gap = d => Math.abs(new Date(d.date + 'T12:00:00') - want);
+    const to = ds.reduce((m, d) => !m || gap(d) < gap(m) ? d : m, null);
+    location.hash = H.board(sport, y, to?.date).slice(1);
+  };
   document.getElementById('dpick').onchange = e => {
     const v = e.target.value;
     // nearest day with games on or after the pick (else the last one)
@@ -169,7 +183,7 @@ function lean(g) {
   const sg = x => x === 0 ? 'PK' : (x > 0 ? '+' : '−') + Math.abs(x);
   const lineTxt = g.spread === 0 ? 'Pick’em' : g.spread > 0 ? `${g.home} ${sg(hl)}` : `${g.away} ${sg(al)}`;
   const pick = Math.abs(edge) < 1.5 ? null : edge > 0 ? `${g.home} ${sg(hl)}` : `${g.away} ${sg(al)}`;
-  const model = P.h >= P.a ? `${g.home} by ${(P.h - P.a).toFixed(1)}` : `${g.away} by ${(P.a - P.h).toFixed(1)}`;
+  const model = Math.abs(P.h - P.a) < 0.05 ? 'toss-up' : P.h >= P.a ? `${g.home} by ${(P.h - P.a).toFixed(1)}` : `${g.away} by ${(P.a - P.h).toFixed(1)}`;
   return `<div class="ln" title="Line ${esc(lineTxt)}; model ${esc(model)}"><span>Line ${esc(lineTxt)}</span>${pick ? `<span class="lean">Model leans ${esc(pick)}</span>` : '<span class="lean even">Model agrees</span>'}</div>`;
 }
 
@@ -177,12 +191,14 @@ export function card(sport, g, teams, ranks = {}) {
   const fin = g.status === 'final';
   const P = !fin && g.proj;
   const wp = t => P ? (t === g.home ? P.wp_h : 1 - P.wp_h) : null;
-  const nm = t => `<span class="nm">${ranks[t] ? `<span class="trk">${ranks[t]}</span>` : ''}<span class="ct">${esc(teams[t]?.city ?? '')}</span> <span class="tn">${esc(teams[t]?.name ?? t)}</span></span>`;
+  const nm = t => `<span class="nm">${ranks[t] ? `<span class="trk">${ranks[t]}</span>` : ''}<span class="ct">${esc(teams[t]?.city ?? (t === 'TBD' ? 'To be decided' : t))}</span> <span class="tn">${esc(teams[t]?.name ?? '')}</span></span>`;
   const row = (t, s, o) => `<div class="row ${fin && s < o ? 'lose' : fin && s > o ? 'win' : ''}">${badge(t, teams)}${nm(t)}${P ? `<span class="wpc ${wp(t) >= 0.5 ? 'fav' : ''}">${Math.round(100 * wp(t))}%</span><span class="sc proj" title="Projected score">${Math.round(t === g.home ? P.h : P.a)}</span>` : `<span class="sc">${s ?? ''}</span>`}</div>`;
   const bar = P ? `<div class="wpb" role="img" aria-label="Win chance: ${esc(g.away)} ${Math.round(100 * wp(g.away))}%, ${esc(g.home)} ${Math.round(100 * wp(g.home))}%"><i style="width:${(100 * wp(g.away)).toFixed(1)}%;background:${esc(teams[g.away]?.color || '#888')}"></i><i style="background:${esc(teams[g.home]?.color || '#444')}"></i></div>` : '';
   const href = g.stats ? H.game(sport, g.id) : g.preview ? H.preview(sport, g.id) : null;
   const more = g.stats ? 'Box score ›' : g.preview ? 'Preview ›' : '';
-  const body = `${row(g.away, g.away_score, g.home_score)}${row(g.home, g.home_score, g.away_score)}${bar}${lean(g)}
+  const bowl = g.bowl ? `<div class="bowl">${esc(g.bowl.replace('College Football Playoff', 'CFP'))}</div>` : '';
+  const top = bowl || P ? `<div class="ctop">${bowl}${P ? '<span class="pjl">Projected</span>' : ''}</div>` : '';
+  const body = `${top}${row(g.away, g.away_score, g.home_score)}${row(g.home, g.home_score, g.away_score)}${bar}${lean(g)}
     <div class="meta"><span class="${fin ? 'fin' : ''}">${esc(statusText(g))}</span><span>${more}</span></div>`;
   const cls = `game ${sport}${P ? ' sched' : ''}`;
   return href ? `<a class="${cls}" href="${href}" data-g="${esc(g.id)}">${body}</a>` : `<div class="${cls}" data-g="${esc(g.id)}">${body}</div>`;

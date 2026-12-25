@@ -1,8 +1,10 @@
 import { esc, fmt } from '../format.js';
-import { get, teamLogs, badge, H, liveChart, teamName, drawRadar } from '../ui.js';
+import { get, teamLogs, seasonLine, badge, H, liveChart, teamName, seasonName, drawRadar } from '../ui.js';
 
-const LOWER = new Set(['INT', 'Sacks', 'Sack Yds', 'FUM', 'Pressure %', 'TOV', 'TOV%']);
-const NEUTRAL = new Set(['Comp/Att', 'Rushes', 'Time to Throw', 'Targets', 'Rec', 'MIN', 'FGA', '3PA', 'USG%']);
+// Which number is better, matching the direction each stat has in the pipeline
+// (PASSING, RUSHING, RECEIVING, BOX, SKATER_BOX, GOALIE_BOX): lower is better, or neither is.
+const LOWER = new Set(['INT', 'Sacks', 'Sack Yds', 'FUM', 'Pressure %', 'TOV', 'TOV%', 'DRtg', 'GV', 'PIM', 'GA', 'xG% Off-Ice']);
+const NEUTRAL = new Set(['Comp/Att', 'Rushes', 'Time to Throw', 'Targets', 'Rec', 'MIN', 'FGA', '3PA', 'USG%', 'TOI', 'HIT', 'SA', 'xGA']);
 
 export async function compare(ctx, season, a, b) {
   const { sport, app, S } = ctx;
@@ -16,9 +18,9 @@ export async function compare(ctx, season, a, b) {
     const logs = await Promise.all(pl.players[pid].teams.map(t => teamLogs(sport, season, t, pl)));
     data[pid] = logs.map(l => l[pid]).filter(Boolean);
   }
-  document.title = `Compare players ${season} · Box Score Lab`;
+  document.title = `Compare players ${seasonName(S, season)} · Box Score Lab`;
 
-  const season_ = (pid, k) => data[pid].map(x => x[k]?.season).find(Boolean);
+  const season_ = (pid, k) => seasonLine(data[pid].map(x => x[k]));
   const games = (pid, k) => data[pid].flatMap(x => x[k]?.games || []);
   const cats = S.playerSections.map(x => x.key).filter(k => ids.length === 2 && ids.every(pid => season_(pid, k)));
   const color = pid => T[pl.players[pid].teams.at(-1)]?.color || '#555';
@@ -58,12 +60,12 @@ export async function compare(ctx, season, a, b) {
   const profs = ids.map(pid => data[pid].map(x => x.profile).find(Boolean)).filter(Boolean);
   const opts = [...byLabel.keys()].sort().map(l => `<option value="${esc(l)}"></option>`).join('');
   app.innerHTML = `
-  <section class="hero"><h1>Compare Players</h1><p>${season} season totals side by side and EPA game by game.</p>
+  <section class="hero"><h1>Compare Players</h1><p>${esc(seasonName(S, season))} ${S.id === 'nba' ? 'per-game averages' : 'season totals'} side by side, and ${esc(S.compare.col || S.compare.label)} game by game.</p>
     <div class="pick">
       <label>Player 1<input id="pa" list="plist" value="${esc(label(a))}" placeholder="Type a name" autocomplete="off"></label>
       <label>Player 2<input id="pb" list="plist" value="${esc(label(b))}" placeholder="Type a name" autocomplete="off"></label>
       <datalist id="plist">${opts}</datalist>
-    </div></section>
+    </div><p class="pickmsg" id="pmsg" role="status"></p></section>
   ${ids.length === 2 ? `
   <section class="card"><div class="two">${ids.map((pid, k) => `<a class="who big" href="${H.player(sport, season, pid)}">${badge(pl.players[pid].teams.at(-1), T, 'lg')}<span><b>${esc(pl.players[pid].name)}</b><br><span class="dim">${esc([pl.players[pid].pos, pl.players[pid].teams.map(t => teamName(t, T)).join(' → ')].filter(Boolean).join(' · '))}</span></span><span class="key" style="background:${colors[k]};width:28px;height:5px"></span></a>`).join('')}</div></section>
   <section class="card"><h2>${esc(S.compare.title)}</h2><div class="csum" id="cmpsum"></div><div class="chart" id="cmpc"></div><p class="note">${esc(S.compare.note)}${S.daily ? ' Bold rows in the tables below mark the better number.' : ''}</p></section>
@@ -76,9 +78,24 @@ export async function compare(ctx, season, a, b) {
     <p class="note">Each spoke is the player's season percentile for that skill among qualified players (see each player's page for what goes into it). Further out is better.</p></section>` : ''}
   ${cats.length ? cats.map(table).join('') : '<p class="note">These two players have no stat category in common.</p>'}` : '<p class="note" style="margin-top:20px">Pick two players to compare.</p>'}`;
 
+  // what was typed: a label from the list, or a name (or part of one) that fits one player
+  const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const find = v => {
+    if (byLabel.has(v)) return { pid: byLabel.get(v) };
+    const q = plain(v);
+    if (!q) return {};
+    const all = [...byLabel], exact = all.filter(([, pid]) => plain(pl.players[pid].name) === q);
+    const hit = exact.length ? exact : all.filter(([l]) => plain(l).includes(q));
+    return hit.length === 1 ? { pid: hit[0][1] } : hit.length ? { many: hit.map(x => x[0]) } : {};
+  };
   const go = () => {
-    const pa = byLabel.get(document.getElementById('pa').value) || a;
-    const pb = byLabel.get(document.getElementById('pb').value) || b;
+    const va = document.getElementById('pa').value, vb = document.getElementById('pb').value;
+    const fa = find(va), fb = find(vb);
+    const bad = [[va, fa], [vb, fb]].filter(([v, f]) => v.trim() && !f.pid);
+    document.getElementById('pmsg').innerHTML = bad.map(([v, f]) => f.many ? `More than one player matches “${esc(v)}”. Pick one from the list: ${esc(f.many.slice(0, 4).join(', '))}${f.many.length > 4 ? '…' : ''}`
+      : `No ${esc(S.name)} player named “${esc(v)}” in ${esc(seasonName(S, season))}.`).join('<br>');
+    if (bad.length) return;
+    const pa = fa.pid || a, pb = fb.pid || b;
     if (pa) location.hash = H.compare(sport, season, pa, pb).slice(1);
   };
   document.getElementById('pa').addEventListener('change', go);

@@ -7,7 +7,7 @@ export async function leaders(ctx, season) {
     get(`data/${sport}/${season}/teams.json`)]);
   const T = idx.teams;
   document.title = `${ctx.S.name} leaders ${season} · Box Score Lab`;
-  const FIRST = 20;
+  const FIRST = matchMedia('(max-width:600px)').matches ? 5 : 20;  // phones start with short lists
   const all = {};
   const li = (l, r, i) => `${r.u && !l.rows[i - 1]?.u ? `<li class="under">Below the minimum of ${esc(l.min)}</li>` : ''}
       <li${r.u ? ' class="ub"' : ''}><span class="rk">${r.u ? '–' : i + 1}</span><a class="who" href="${H.player(sport, season, r.pid)}">${badge(r.team, T, 'sm')}${esc(r.name)}</a><b>${esc(fmt(r.v, l.fmt))}</b></li>`;
