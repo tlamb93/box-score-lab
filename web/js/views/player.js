@@ -1,13 +1,13 @@
 import { esc, chip, fmt, ord } from '../format.js';
 import { pbars } from '../collapse.js';
-import { get, teamLogs, badge, H, crumbs, toolbar, bindToolbar, teamName, meta, liveChart, drawRadar } from '../ui.js';
+import { get, teamLogs, seasonLine, NotFound, badge, H, crumbs, toolbar, bindToolbar, teamName, seasonName, meta, liveChart, drawRadar } from '../ui.js';
 
 export async function player(ctx, season, pid) {
   const { sport, app, S } = ctx;
   const [idx, pl] = await Promise.all([get(`data/${sport}/${season}/index.json`), get(`data/${sport}/${season}/players.json`)]);
   const T = idx.teams;
   const p = pl.players[pid];
-  if (!p) throw new Error(`no player ${pid} in ${season}`);
+  if (!p) throw new NotFound('Player not found', `There’s no player at this link in the ${seasonName(S, season)} ${S.name} season.`);
   const logs = await Promise.all(p.teams.map(t => teamLogs(sport, season, t, pl)));
   document.title = `${p.name} ${season} · Box Score Lab`;
   const team = p.teams[p.teams.length - 1];
@@ -18,11 +18,11 @@ export async function player(ctx, season, pid) {
     const cols = pl.columns[key];
     const scols = pl.season_columns?.[key] || cols;
     const games = parts.flatMap(x => x.d.games.map(g => ({ ...g, team: x.team }))).sort((a, b) => a.week - b.week || String(a.date).localeCompare(String(b.date)));
-    const season_ = parts.map(x => x.d.season).filter(Boolean)[0];
+    const season_ = seasonLine(parts.map(x => x.d));
     return `<section class="card" id="${key}"><h2>${esc(title)}</h2>
       <div class="scroll"><table class="pt"><thead><tr><th class="lbl">Game</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>
       ${games.map(g => `<tr><td class="lbl"><a class="who" href="${H.game(sport, g.game)}"><span class="dim wk">${esc(S.gameLabel(g))}</span>${badge(g.opp, T, 'sm')}${esc(g.opp || '')}</a></td>${g.cells.map((c, i) => `<td>${chip(c, cols[i].fmt, meta(cols[i].label, `qualifying player-games through ${S.daily ? S.gameLabel(g) : 'Week ' + g.week}`, { med: null }))}</td>`).join('')}</tr>`).join('')}
-      ${season_ ? `<tr class="tot"><td class="lbl">${esc(S.seasonRow || 'Season')}</td>${season_.map((c, i) => `<td>${chip(c, scols[i].fmt)}</td>`).join('')}</tr>` : ''}
+      ${season_ ? `<tr class="tot"><td class="lbl">${esc(S.seasonRow || 'Season')}${parts.length > 1 ? ` <span class="dim">(${parts.length} teams)</span>` : ''}</td>${season_.map((c, i) => `<td>${chip(c, scols[i].fmt)}</td>`).join('')}</tr>` : ''}
       </tbody></table></div></section>`;
   };
 

@@ -1,5 +1,5 @@
 import { esc, fmt, chip } from '../format.js';
-import { pairTeams, get, teamLogs, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, formStrip, standLine, writeup, picker } from '../ui.js';
+import { pairTeams, get, teamLogs, NotFound, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, formStrip, standLine, writeup, picker } from '../ui.js';
 import { line } from './board.js';
 import { pills, res } from '../collapse.js';
 
@@ -12,7 +12,7 @@ export async function preview(ctx, id) {
     get(`data/${sport}/${season}/players.json`), get(`data/${sport}/${season}/previews.json`).catch(() => ({}))]);
   const wk = (idx.days || idx.weeks).find(w => w.games.some(x => x.id === id));
   const g = wk?.games.find(x => x.id === id);
-  if (!g) throw new Error(`no game ${id}`);
+  if (!g) throw new NotFound('Game not found', `There’s no ${S.name} game at this link.`);
   const [a, h] = [g.away, g.home];
   const T = pairTeams(idx.teams, a, h);
   const logs = Object.fromEntries(await Promise.all([a, h].map(async t => [t, await teamLogs(sport, season, t, pl).catch(() => ({}))])));

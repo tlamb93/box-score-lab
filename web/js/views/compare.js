@@ -1,8 +1,10 @@
 import { esc, fmt } from '../format.js';
-import { get, teamLogs, badge, H, liveChart, teamName, drawRadar } from '../ui.js';
+import { get, teamLogs, seasonLine, badge, H, liveChart, teamName, drawRadar } from '../ui.js';
 
-const LOWER = new Set(['INT', 'Sacks', 'Sack Yds', 'FUM', 'Pressure %', 'TOV', 'TOV%']);
-const NEUTRAL = new Set(['Comp/Att', 'Rushes', 'Time to Throw', 'Targets', 'Rec', 'MIN', 'FGA', '3PA', 'USG%']);
+// Which number is better, matching the direction each stat has in the pipeline
+// (PASSING, RUSHING, RECEIVING, BOX, SKATER_BOX, GOALIE_BOX): lower is better, or neither is.
+const LOWER = new Set(['INT', 'Sacks', 'Sack Yds', 'FUM', 'Pressure %', 'TOV', 'TOV%', 'DRtg', 'GV', 'PIM', 'GA', 'xG% Off-Ice']);
+const NEUTRAL = new Set(['Comp/Att', 'Rushes', 'Time to Throw', 'Targets', 'Rec', 'MIN', 'FGA', '3PA', 'USG%', 'TOI', 'HIT', 'SA', 'xGA']);
 
 export async function compare(ctx, season, a, b) {
   const { sport, app, S } = ctx;
@@ -18,7 +20,7 @@ export async function compare(ctx, season, a, b) {
   }
   document.title = `Compare players ${season} · Box Score Lab`;
 
-  const season_ = (pid, k) => data[pid].map(x => x[k]?.season).find(Boolean);
+  const season_ = (pid, k) => seasonLine(data[pid].map(x => x[k]));
   const games = (pid, k) => data[pid].flatMap(x => x[k]?.games || []);
   const cats = S.playerSections.map(x => x.key).filter(k => ids.length === 2 && ids.every(pid => season_(pid, k)));
   const color = pid => T[pl.players[pid].teams.at(-1)]?.color || '#555';

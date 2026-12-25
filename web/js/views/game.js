@@ -1,5 +1,5 @@
 import { esc, fmt, chip, ord } from '../format.js';
-import { pairTeams, get, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw, formStrip, standLine, writeup, statChips, picker } from '../ui.js';
+import { pairTeams, get, NotFound, teamName, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw, formStrip, standLine, writeup, statChips, picker } from '../ui.js';
 import { options, explorer } from './fourth.js';
 import { spark, edgeBar } from '../collapse.js';
 
@@ -9,8 +9,10 @@ export async function game(ctx, id) {
   const idx = await get(`data/${sport}/${season}/index.json`);
   const JUMP = { teamstats: 'Team stats', offensive: 'Offense', defensive: 'Defense', field: 'Field & flags', turnovers: 'Turnovers', factors: 'Four factors', scoring: 'Scoring' };
   const src = idx.bundled ? `data/${sport}/${season}/games/week_${id.slice(5, 7)}.json` : `data/${sport}/${season}/games/${id}.json`;
-  const g = await get(src).then(d => idx.bundled ? d[id] : d).catch(() => null);
-  if (!g) throw new Error(`no box score yet for ${id}`);
+  const known = (idx.days || idx.weeks).flatMap(w => w.games).find(x => x.id === id);
+  if (!known) throw new NotFound('Game not found', `There’s no ${S.name} game at this link.`);
+  if (!known.stats) throw new NotFound('No box score yet', `${teamName(known.away, idx.teams)} at ${teamName(known.home, idx.teams)} (${known.date}) doesn’t have a box score yet.`);
+  const g = await get(src).then(d => idx.bundled ? d[id] : d);
   const [a, h] = g.teams;
   const T = pairTeams(idx.teams, a, h);
   const [as, hs] = g.score;

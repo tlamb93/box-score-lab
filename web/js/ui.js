@@ -43,6 +43,15 @@ export async function teamLogs(sport, season, t, pl) {
   if (!sh) return get(`data/${sport}/${season}/players/${t}.json`);
   return (await get(`data/${sport}/${season}/players/${sh}.json`))[t] || {};
 }
+// Thrown by a page when its link points at something that isn't there. The
+// message is written for the reader; the router adds the ways out.
+export class NotFound extends Error {
+  constructor(title, message) { super(message); this.title = title; }
+}
+// A player's season line from their logs with each team ([{games, season, total?}]).
+// Traded NBA and NHL players have a "total" over all their teams; football's
+// "season" already covers them all.
+export const seasonLine = parts => parts.find(x => x?.total)?.total || parts.find(x => x?.season)?.season;
 // Two teams with similar colours: give the home team its alternate colour
 // (or a neutral grey) so charts and bars can tell them apart.
 const rgb = c => { const m = /^#?([0-9a-f]{6})$/i.exec(c || ''); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };

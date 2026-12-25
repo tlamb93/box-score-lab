@@ -751,6 +751,11 @@ def _players(base, sk, gl, PP, GP, tg, gid_of):
                       "cells": [_cell(r[k], P[k][i] if k in P else None) for k, _, _, _, _ in box]} for i, r in sub.iterrows()]
             v, n = season_fn(sub)
             logs.setdefault(team, {}).setdefault(pid, {})[key] = {"games": games, "season": [{"v": v.get(k)} for k, _, _, _, _ in box]}
+        # traded players: "season" is with one team, "total" (on the latest team) covers all of them
+        for pid, sub in df.sort_values(["day", "game_id"]).groupby("pid", sort=False):
+            if sub["team"].nunique() > 1:
+                v, _ = season_fn(sub)
+                logs[sub["team"].iloc[-1]][pid][key]["total"] = [{"v": v.get(k)} for k, _, _, _, _ in box]
     last_team = pd.concat([sk[["pid", "team", "day"]], gl[["pid", "team", "day"]]]).sort_values("day").groupby("pid")["team"].last()
     for pid, info in index.items():
         lt = last_team.get(pid)
