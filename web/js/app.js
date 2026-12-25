@@ -123,6 +123,7 @@ async function route() {
 }
 
 addEventListener('hashchange', route);
+document.addEventListener('bsl-redraw', backButton);  // pages that redraw in place keep their Back button
 initSearch(() => manifest);
 enableSorting(document.getElementById('app') || document);
 route();

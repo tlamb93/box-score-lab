@@ -22,7 +22,7 @@ export default {
   periods: { n: 4, len: 720, ot: 300 },
   rate: { label: 'Rating', fmt: 'num1', offLabel: 'ORTG', defLabel: 'DRTG', lo: 105, hi: 122, ticks: [100, 110, 120, 130], mid: 110 },
   teamsTable: { off: ['Offense', 'ortg', 'ORTG'], def: ['Defense', 'drtg', 'DRTG'], netLabel: 'Net rating', rankBy: 'net rating (points per 100 possessions scored minus allowed)', netFmt: 'signed1' },
-  teamJumps: [['s-offense', 'Offense'], ['s-defense', 'Defense']],
+  teamJumps: [['s-box', 'Box score'], ['s-offense', 'Offense'], ['s-defense', 'Defense']],
   previewMatch: [['ortg', 'drtg'], ['efg', 'o_efg'], ['fg3_pct', 'o_fg3_pct'], ['fg2_pct', 'o_fg2_pct'], ['tov_pct', 'o_tov_pct'], ['orb_pct', 'drb_pct'], ['ftr', 'o_ftr'], ['paint_100', 'o_paint_100'], ['fb_100', 'o_fb_100']],
   scoutNote: 'Ranks are among all 30 teams this season, 1 = best for that unit. Rates are per possession or per shot, so pace doesn’t inflate them.',
   matchupNote: 'Every opponent is scored phase against phase: shooting against shot defense (with threes and twos weighted separately), ball security against ball pressure, offensive against defensive rebounding, drawing fouls against foul discipline and transition against transition defense, at both ends. Half the score is plain team quality (net rating); the other half is style fit. Ranks in brackets are among all 30 teams.',

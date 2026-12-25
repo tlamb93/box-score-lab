@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 import predict
+import windows
 from common import nba_standings, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from prose import Voice, stat
 from . import flow, scout, stats as st, story
@@ -80,7 +81,9 @@ def build(season, out_dir, cache_dir, refresh=False):
         shutil.rmtree(os.path.join(base, sub), ignore_errors=True)
 
     sched = sched[sched["season_type"].isin(TYPES)].copy()
-    teams_ok = set(sched.loc[sched["season_type"] == 2, "home_abbreviation"])
+    # All-Star squads are listed as regular-season teams; real teams host dozens of games
+    hosts = sched.loc[sched["season_type"] == 2, "home_abbreviation"].value_counts()
+    teams_ok = set(hosts[hosts >= 10].index)
     sched = sched[sched["home_abbreviation"].isin(teams_ok) & sched["away_abbreviation"].isin(teams_ok)]
     sched["gid"] = sched["game_id"].astype(str)
     sched["et"] = sched["date"].map(_et)
@@ -301,6 +304,7 @@ def build(season, out_dir, cache_dir, refresh=False):
                         "sections": {"all": sections[t]}}
     through = tg["date"].max()
     write_json(os.path.join(base, "teams.json"), {"through": pd.Timestamp(through).strftime("%b %-d"), "teams": teams_out})
+    _recent(base, tg, pg, sections)
 
     pv = {}
     for wk in days.values():
@@ -697,6 +701,15 @@ def _notable(tg, pg, weeks, day_label):
 
 # --- season tables -------------------------------------------------------------
 SEASON_SECTIONS = [
+    # the player box score's columns that make sense for a whole team (no minutes, usage or Carry)
+    ("Box Score", [("gmsc_g", "GameSc", "num1", 1), ("efg", "eFG%", "pct1", 1), ("ts", "TS%", "pct1", 1), ("ortg", "ORtg", "num1", 1),
+                   ("drtg", "DRtg", "num1", -1), ("pts_g", "PTS", "num1", 1), ("trb_g", "TREB", "num1", 1), ("ast_g", "AST", "num1", 1),
+                   ("blk_g", "BLK", "num1", 1), ("stl_g", "STL", "num1", 1), ("fgm_g", "FGM", "num1", 1), ("fga_g", "FGA", "num1", 0),
+                   ("fg3m_g", "3PM", "num1", 1), ("fg3a_g", "3PA", "num1", 0), ("ftm_g", "FTM", "num1", 1), ("fta_g", "FTA", "num1", 1),
+                   ("fg_pct", "FG%", "pct1", 1), ("fg3_pct", "3P%", "pct1", 1), ("ft_pct", "FT%", "pct1", 1),
+                   ("orb_g", "OREB", "num1", 1), ("drb_g", "DREB", "num1", 1), ("tov_g", "TOV", "num1", -1),
+                   ("orb_pct", "OREB%", "pct1", 1), ("drb_pct", "DREB%", "pct1", 1), ("ast_rate", "AST%", "pct1", 1),
+                   ("blk_pct", "BLK%", "pct1", 1), ("tov_pct", "TOV%", "pct1", -1)]),
     ("Offense", [("ortg", "Offensive Rating", "num1", 1), ("pace", "Pace", "num1", 0), ("efg", "eFG%", "pct1", 1),
                  ("fg_pct", "FG%", "pct1", 1), ("fg3_pct", "3P%", "pct1", 1), ("fg2_pct", "2P%", "pct1", 1),
                  ("ft_pct", "FT%", "pct1", 1), ("ftr", "Free Throw Attempt Rate", "pct1", 1), ("orb_pct", "OREB%", "pct1", 1),
@@ -710,6 +723,25 @@ SEASON_SECTIONS = [
                  ("stl_100", "Steals / 100", "num1", 1), ("blk_100", "Blocks / 100", "num1", 1)]),
     ("Overall", [("nrtg", "Net Rating", "signed1", 1)]),
 ]
+
+
+def _recent(base, tg, pg, sections):
+    """Each team's last 5, 10 and 15 games: team stats, fingerprint, player averages."""
+    teams, players = {}, {}
+    for n in windows.active(tg.groupby("team").size().tolist()):
+        w = tg.groupby("team").tail(n)
+        S = st.season(w)
+        sec = _team_sections(S, None)
+        teams[n] = {t: {"all": windows.pack_cells(sec[t]), "fp": {"all": windows.pack_fp(scout.season_fingerprint(S, t))}} for t in S.index}
+        mine = pg[pd.MultiIndex.from_frame(pg[["game_id", "team"]]).isin(pd.MultiIndex.from_frame(w[["game_id", "team"]]))]
+        players[n] = {}
+        for t, tp in mine.groupby("team"):
+            top = tp.groupby("pid")["mp"].sum().nlargest(12).index
+            players[n][t] = {}
+            for pid in top:
+                vals, _, k = _season_row(tp[tp["pid"] == pid])
+                players[n][t][pid] = {"box": {"n": k, "v": [vals[c] for c, _, _, _, _ in st.BOX]}}
+    windows.write(base, {"all": windows.pack_layout(next(iter(sections.values())))}, teams, players)
 
 
 def _team_sections(S, R):
@@ -898,9 +930,9 @@ def _players(base, pg, PP, tg, gid_of, box_cols):
     q = L[(L["n"] >= need_g) & (L["mp"] >= 15)]
     def lst(key, label, fmt, extra=None, min_txt=None, low=False):
         d = q if extra is None else q[extra(q)]
-        top = d.dropna(subset=[key]).nsmallest(20, key) if low else d.dropna(subset=[key]).nlargest(20, key)
         return {"label": label, "fmt": fmt, "min": min_txt or f"{need_g} games, 15 minutes per game",
-                "rows": [{"pid": p, "name": index[p]["name"], "team": r["team"], "v": r[key], "n": int(r["n"])} for p, r in top.iterrows()]}
+                "rows": [{"pid": p, "name": index[p]["name"], "team": r["team"], "v": r[key], "n": int(r["n"]), **({"u": 1} if u else {})}
+                         for p, r, u in windows.leader_rows(d, key, low, L[(L["n"] >= need_g / 2) & (L["mp"] >= 10)])]}
     shooters = lambda d: d["fga"] >= 8 * d["n"]
     leaders = {
         "Scoring": [lst("pts", "Points per game", "num1"), lst("ts", "True shooting %", "pct1", shooters, f"{need_g} games, 8 FGA per game"),

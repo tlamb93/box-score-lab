@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 import predict
+import windows
 from common import nhl_standings, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from prose import Voice, count, stat
 from ..nba.story import ordinal
@@ -271,6 +272,7 @@ def build(season, out_dir, cache_dir, refresh=False):
     })
 
     # teams
+    tg = st.add_box(tg, sk, gl)
     S = st.season(tg)
     R = scout.ranks(S)
     M = scout.matchup_table(S)
@@ -289,6 +291,7 @@ def build(season, out_dir, cache_dir, refresh=False):
                         "report": scout.scouting(S, R, M, t, the, nm),
                         "sections": {"all": sections[t]}}
     write_json(os.path.join(base, "teams.json"), {"through": pd.Timestamp(tg["date"].max()).strftime("%b %-d"), "teams": teams_out})
+    _recent(base, tg, sk, gl, sections)
 
     pv = {}
     for dd in days.values():
@@ -494,6 +497,13 @@ def _notable(tg, sk, gl, days, day_label):
 
 # --- season tables ---------------------------------------------------------------
 SEASON_SECTIONS = [
+    # the skater and goalie box score columns that make sense for a whole team
+    ("Skaters", [("b_g_g", "G", "num2", 1), ("b_a_g", "A", "num2", 1), ("b_pts_g", "P", "num2", 1), ("xgf_gp", "xG", "num2", 1),
+                 ("xg_pct", "xG%", "pct1", 1), ("xg_pct5", "5v5 xG%", "pct1", 1), ("b_xgd5_g", "xG Diff", "signed2", 1),
+                 ("b_sog_g", "SOG", "num1", 1), ("hits_g", "HIT", "num1", 0), ("blk_g", "BLK", "num1", 1), ("take_g", "TK", "num1", 1),
+                 ("give_g", "GV", "num1", -1), ("pim_g", "PIM", "num1", -1)]),
+    ("Goalies", [("b_sa_g", "SA", "num1", 0), ("b_sv_g", "SV", "num1", 0), ("b_ga_g", "GA", "num2", -1), ("b_sv_pct", "SV%", "sv", 1),
+                 ("b_xga_g", "xGA", "num2", 0), ("b_gsax_g", "GSAx", "signed2", 1), ("b_hd_sv", "HD SV%", "sv", 1)]),
     ("Offense", [("gf_gp", "Goals / Game", "num2", 1), ("xgf_gp", "xG / Game", "num2", 1), ("xgf60_5", "5v5 xGF / 60", "num2", 1),
                  ("cf60_5", "5v5 Shot Attempts / 60", "num1", 1), ("sf60", "Shots on Goal / 60", "num1", 1),
                  ("quality", "xG per Unblocked Attempt", "num2", 1), ("hd60", "High-Danger Chances / 60", "num1", 1),
@@ -511,6 +521,30 @@ SEASON_SECTIONS = [
     ("Overall", [("xg_pct5", "5v5 xG%", "pct1", 1), ("xg_pct", "xG% (all situations)", "pct1", 1), ("cf_pct5", "5v5 CF%", "pct1", 1),
                  ("gd_gp", "Goal Differential / Game", "signed2", 1), ("pdo", "PDO", "num2", 0)]),
 ]
+
+
+def _recent(base, tg, sk, gl, sections):
+    """Each team's last 5, 10 and 15 games: team stats, fingerprint, player totals."""
+    T = tg.set_index(["gid", "team"])
+    tt = T.reindex(pd.MultiIndex.from_arrays([sk["game_id"], sk["team"]]))
+    sk = sk.assign(on5_team_f=tt["xgf5"].to_numpy(), on5_team_a=tt["o_xgf5"].to_numpy())
+    teams, players = {}, {}
+    for n in windows.active(tg.groupby("team").size().tolist()):
+        w = tg.groupby("team").tail(n)
+        S = st.season(w)
+        sec = _team_sections(S)
+        teams[n] = {t: {"all": windows.pack_cells(sec[t]), "fp": {"all": windows.pack_fp(scout.season_fingerprint(S, t))}} for t in S.index}
+        wi = pd.MultiIndex.from_frame(w[["gid", "team"]])
+        players[n] = {}
+        for df, key, box, fn, top in ((sk[sk["grp"] == "forwards"], "forwards", st.SKATER_BOX, _skater_season, 14),
+                                      (sk[sk["grp"] == "defense"], "defense", st.SKATER_BOX, _skater_season, 9),
+                                      (gl, "goalies", st.GOALIE_BOX, _goalie_season, 5)):
+            mine = df[pd.MultiIndex.from_frame(df[["game_id", "team"]]).isin(wi)]
+            for t, tp in mine.groupby("team"):
+                for pid in tp.groupby("pid")["toi"].sum().nlargest(top).index:
+                    v, k = fn(tp[tp["pid"] == pid])
+                    players[n].setdefault(t, {}).setdefault(pid, {})[key] = {"n": k, "v": [v.get(c) for c, _, _, _, _ in box]}
+    windows.write(base, {"all": windows.pack_layout(next(iter(sections.values())))}, teams, players)
 
 
 def _team_sections(S):
@@ -744,12 +778,12 @@ def _players(base, sk, gl, PP, GP, tg, gid_of):
     for team, players in logs.items():
         write_json(os.path.join(base, "players", f"{team}.json"), players)
 
-    def lst(P, Q, key, label, fmt, low=False, min_txt="", extra=None, n=20):
+    def lst(P, Q, key, label, fmt, low=False, min_txt="", extra=None):
         d = Q if extra is None else Q[extra(Q)]
-        d = d.dropna(subset=[key])
-        top = d.nsmallest(n, key) if low else d.nlargest(n, key)
+        floor = P["n"] >= P["n"].max() * 0.1
         return {"label": label, "fmt": fmt, "min": min_txt,
-                "rows": [{"pid": p, "name": index[p]["name"], "team": last_team.get(p), "v": r[key], "n": int(r["n"])} for p, r in top.iterrows()]}
+                "rows": [{"pid": p, "name": index[p]["name"], "team": last_team.get(p), "v": r[key], "n": int(r["n"]), **({"u": 1} if u else {})}
+                         for p, r, u in windows.leader_rows(d, key, low, P[floor])]}
     anyg = lambda P: P["n"] >= 1
     skmin, gmin = f"{sk_need} games, 10 minutes per game", f"{g_need} games"
 

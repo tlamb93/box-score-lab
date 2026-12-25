@@ -73,6 +73,13 @@ def offense(pbp, p):
     return o
 
 
+def _mode(df, keys, col):
+    """Most common value of `col` per group (ties: first alphabetically)."""
+    n = df.groupby(keys + [col]).size().rename("n").reset_index()
+    n = n.sort_values(keys + ["n", col], ascending=[True] * len(keys) + [False, True])
+    return n.drop_duplicates(keys).set_index(keys)[col]
+
+
 def drives(pbp):
     """One row per offensive drive with the points it scored."""
     d = pbp[pbp["posteam"].notna() & pbp["fixed_drive"].notna()
@@ -80,9 +87,9 @@ def drives(pbp):
     d = d.copy()
     d["pts"] = (d["posteam_score_post"] - d["posteam_score"]).clip(lower=0).fillna(0)
     scrim = d[(d["pass"] == 1) | (d["rush"] == 1)]
-    keys = scrim.groupby(["game_id", "fixed_drive"]).agg(
-        posteam=("posteam", lambda s: s.mode().iloc[0]), defteam=("defteam", lambda s: s.mode().iloc[0]),
-        start=("yardline_100", "first")).reset_index()
+    dk = ["game_id", "fixed_drive"]
+    keys = pd.DataFrame({"posteam": _mode(scrim, dk, "posteam"), "defteam": _mode(scrim, dk, "defteam"),
+                         "start": scrim.groupby(dk)["yardline_100"].first()}).reset_index()
     pts = d.merge(keys, on=["game_id", "fixed_drive", "posteam"]).groupby(["game_id", "fixed_drive", "posteam"]).agg(
         pts=("pts", "sum"), result=("fixed_drive_result", "first"), fds=("drive_first_downs", "first"),
         defteam=("defteam_y", "first"), start=("start", "first")).reset_index()
@@ -144,7 +151,7 @@ def turnovers(pbp, p):
 
 def team_games(pbp):
     p = scrimmage(pbp)
-    tg = p.groupby(["game_id", "posteam"]).agg(week=("week", "max"), opp=("defteam", lambda s: s.mode().iloc[0]))
+    tg = pd.DataFrame({"week": p.groupby(["game_id", "posteam"])["week"].max(), "opp": _mode(p, ["game_id", "posteam"], "defteam")})
     tg.index.names = ["game_id", "team"]
 
     off = offense(pbp, p)

@@ -32,7 +32,7 @@ export default {
   periods: { n: 3, len: 1200, ot: 300, label: 'P' },
   rate: { label: 'xG', fmt: 'num2', offLabel: 'xGF', defLabel: 'xGA', lo: 2, hi: 4, ticks: [1, 2, 3, 4, 5], mid: 3 },
   teamsTable: { off: ['Offense', 'xgf60_5', '5v5 xGF/60'], def: ['Defense', 'xga60_5', '5v5 xGA/60'], netLabel: '5v5 xG diff/60', rankBy: '5-on-5 expected goal differential per 60 minutes', netFmt: 'signed2' },
-  teamJumps: [['s-offense', 'Offense'], ['s-defense', 'Defense'], ['s-overall', 'Overall']],
+  teamJumps: [['s-skaters', 'Skaters'], ['s-goalies', 'Goalies'], ['s-offense', 'Offense'], ['s-defense', 'Defense'], ['s-overall', 'Overall']],
   previewMatch: [['gf_gp', 'ga_gp'], ['xgf60_5', 'xga60_5'], ['cf60_5', 'ca60_5'], ['quality', 'o_quality'], ['hd60', 'o_hd60'], ['rush60', 'o_rush60'], ['reb60', 'o_reb60'], ['sh_pct', 'sv_pct'], ['finish60', 'gsax60'], ['pp_pct', 'pk_pct'], ['pen_drawn60', 'pen_taken60']],
   scoutNote: 'Ranks are among all 32 teams this season, 1 = best for that unit. Rates are per 60 minutes, at 5-on-5 where noted.',
   matchupNote: 'Every opponent is scored phase against phase: 5-on-5 chance creation against suppression, net-front offense against slot defense, the rush against rush defense, finishing against goaltending, the power play against the penalty kill and penalty drawing against discipline. Overall quality (5-on-5 xG% and goal differential) counts too, but a pairing that is good for a team beyond what quality alone predicts rises up the list.',

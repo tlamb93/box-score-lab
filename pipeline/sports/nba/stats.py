@@ -73,6 +73,13 @@ def season(tg):
     s = tg.groupby("team")[BASE].sum()
     s["games"] = tg.groupby("team").size()
     s = derive(s.copy())
+    # the player box score's columns for a whole team, per game
+    s["trb"] = s["orb"] + s["drb"]
+    s["gmsc"] = (s["pts"] + 0.4 * s["fgm"] - 0.7 * s["fga"] - 0.4 * (s["fta"] - s["ftm"]) + 0.7 * s["orb"] + 0.3 * s["drb"]
+                 + s["stl"] + 0.7 * s["ast"] + 0.7 * s["blk"] - 0.4 * s["pf"] - s["tov"])
+    s["blk_pct"] = _rate(s["blk"], s["o_fga"] - s["o_fg3a"])
+    for k in ("gmsc", "pts", "trb", "ast", "blk", "stl", "fgm", "fga", "fg3m", "fg3a", "ftm", "fta", "orb", "drb", "tov"):
+        s[k + "_g"] = s[k] / s["games"]
     return s
 
 

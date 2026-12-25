@@ -615,3 +615,15 @@ body.srch-open{overflow:hidden}
 .backbar{margin:10px 0 4px}
 .backbar .backbtn{color:#fff;background:#0f172a;border-color:#0f172a}
 .backbar .backbtn:hover{background:#1e293b}
+
+/* last 5 / 10 / 15 filter on team pages */
+.winbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:12px 0 4px}
+.winbar .seg{margin:0;background:var(--card);max-width:100%;overflow-x:auto}
+.winbar .seg button{white-space:nowrap}
+.winbar p{margin:0}
+.seg [aria-pressed=true]{background:var(--ink);color:var(--card)}
+.wtag{font:700 11.5px/1 var(--sans);padding:3px 8px;border-radius:999px;background:var(--ink);color:var(--card);vertical-align:middle;white-space:nowrap}
+/* leader lists: 20 rows, then up to 100 */
+.lmore{display:block;width:100%;margin-top:8px;border:1px solid var(--line);background:var(--card);border-radius:9px;padding:7px 11px;min-height:40px;font-weight:600;font-size:12.5px;cursor:pointer}
+.ldr li.under{font-size:12px;font-weight:600;color:var(--mute);padding-top:14px}
+.ldr li.ub{color:var(--mute)}

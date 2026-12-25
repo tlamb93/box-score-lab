@@ -105,7 +105,29 @@ def season(tg):
     s["games"] = tg.groupby("team").size()
     s["o_sec_pp"] = tg.groupby("team")["o_sec_pp"].sum()
     s["sec_pk"] = s["o_sec_pp"]
-    return derive(s.copy())
+    if "b_g" in tg:  # player box score totals (see add_box)
+        s[BOX_SUMS] = tg.groupby("team")[BOX_SUMS].sum()
+    s = derive(s.copy())
+    if "b_g" in s:
+        for k in BOX_SUMS + ["hits", "blk", "take", "give", "pim"]:
+            s[k + "_g"] = s[k] / s["games"]
+        s["b_xgd5_g"] = (s["xgf5"] - s["o_xgf5"]) / s["games"]
+        s["b_sv_pct"] = _rate(s["b_sv"], s["b_sa"])
+        s["b_hd_sv"] = 1 - _rate(s["b_hd_ga"], s["b_hd_sa"])
+    return s
+
+
+BOX_SUMS = ["b_g", "b_a", "b_pts", "b_sog", "b_sa", "b_sv", "b_ga", "b_xga", "b_gsax", "b_hd_sa", "b_hd_ga"]
+
+
+def add_box(tg, sk, gl):
+    """Team totals of the skater and goalie box scores, one column per stat."""
+    key = pd.MultiIndex.from_frame(tg[["gid", "team"]])
+    for df, cols in ((sk, ("g", "a", "pts", "sog")), (gl, ("sa", "sv", "ga", "xga", "gsax", "hd_sa", "hd_ga"))):
+        t = df.groupby(["game_id", "team"])[list(cols)].sum().reindex(key)
+        for c in cols:
+            tg["b_" + c] = t[c].fillna(0).to_numpy()
+    return tg
 
 
 # --- players ------------------------------------------------------------------

@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 import predict
+import windows
 from prose import Voice
 from common import season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from . import analysis, fetch, fourth, luck, narrative, profile as pf, player_stats as ps, plays, rye, team_stats as ts
@@ -209,7 +210,49 @@ ALLOWED = [
 PER_GAME = set(ts.COUNT_COLS) | {"to", "def_plays", "drives", "to_epa_off", "to_epa_def", "to_epa_st", "to_epa_net"}
 
 
-def _season_team(pbp):
+# Player box score columns that make sense for a whole team: (section, player table, prefix, skipped columns)
+TEAM_BOX = [("Passing", "passing", "p_", {"cmp_att", "rush", "rush_yds"}), ("Rushing", "rushing", "r_", set()),
+            ("Receiving", "receiving", "c_", {"tgt_share", "air_share"})]
+BOX_COUNTS = {"cmp", "att", "epa", "pass_yds", "td", "int", "sacks", "sack_yds", "rush", "rush_yds", "fum", "rye", "roye",
+              "tgt", "rec", "rec_yds", "air", "yac", "yacoe"}
+
+
+def _box_rows(pressure):
+    """[(section, [(key, label, indent, fmt, direction)])] for the team box score sections."""
+    C = CFG["cols"] or {"passing": ps.PASSING, "rushing": ps.RUSHING, "receiving": ps.RECEIVING}
+    out = []
+    for title, name, pre, skip in TEAM_BOX:
+        cols = C[name] + (ps.PASSING_PRESSURE if name == "passing" and pressure else [])
+        rows = [("cmp", "Comp", "int", 1), ("att", "Att", "int", 0)] if name == "passing" else []
+        rows += [("epa_play", "EPA/dropback", f, d) if (name, k) == ("passing", "epa_play") else (k, l, f, d)
+                 for k, l, f, d in cols if k not in skip]
+        out.append((title, [(pre + k, l, 0, "num1" if f == "int" else f, d) for k, l, f, d in rows]))
+    return out
+
+
+def _team_box(sf, model, games):
+    """The player passing, rushing and receiving tables with each team as one
+    player: totals per game, rates over all plays. Passing EPA is dropbacks only.
+    Plays with no player named in the source (some college ones) still count."""
+    sf = sf[sf["posteam"].notna()]
+    me = sf["posteam"]
+    same = lambda col, ref: me.where(sf[col].notna() & (sf[col] == sf[ref]))
+    P = ps.passers(sf.assign(passer_player_id=me, passer_id=me, rusher_id=np.nan, rusher_player_id=np.nan))
+    ru, rc = "rusher_player_id", "receiver_player_id"
+    R = ps.rushers(sf.assign(rusher_player_id=me, td_player_id=me,
+                             fumbled_1_player_id=same("fumbled_1_player_id", ru), fumbled_2_player_id=same("fumbled_2_player_id", ru)), model)
+    C = ps.receivers(sf.assign(receiver_player_id=me.where(sf[rc].notna() | (sf["complete_pass"] == 1)), td_player_id=me))
+    out = []
+    for pre, df in (("p_", P), ("r_", R), ("c_", C)):
+        df = df.set_index("pid").drop(columns=["game_id", "team", "name"])
+        for c in BOX_COUNTS & set(df.columns):
+            df[c] = df[c] / games.reindex(df.index)
+        out.append(df.add_prefix(pre))
+    return pd.concat(out, axis=1)
+
+
+def _season_team(pbp, model, teams=None):
+    """(team stats, stats allowed), one row per team; `teams` limits who is ranked."""
     sf = ts.season_frame(pbp)
     st = ts.team_games(sf).set_index("team")
     al = ts.allowed(sf).reset_index().set_index("team")
@@ -217,7 +260,49 @@ def _season_team(pbp):
     for c in PER_GAME:
         if c in st:
             st[c] = st[c] / games.reindex(st.index)
+    st = st.join(_team_box(sf, model, games))
+    if teams is not None:
+        st, al = st[st.index.isin(teams)], al[al.index.isin(teams)]
     return st, al
+
+
+def _window_frame(pbp, tg, n):
+    """Play-by-play of every team's last n games. A game can be inside one
+    team's window and not the other's, so each game is copied once per team
+    whose window holds it, with the opponent renamed "x:ABBR" in that copy:
+    the team's own offense and defense are counted, the opponent's aren't."""
+    w = tg.sort_values(["week", "game_id"]).groupby("team").tail(n)[["game_id", "team"]].rename(columns={"team": "_me"})
+    f = pbp.merge(w, on="game_id")
+    me = f["_me"]
+    f["game_id"] = f["game_id"] + "|" + me
+    for c in ("posteam", "defteam", "penalty_team", "fumbled_1_team"):
+        f[c] = f[c].where((f[c] == me) | f[c].isna(), "x:" + f[c].astype(str))
+    return f.sort_values(["game_id", "play_id"]).reset_index(drop=True)
+
+
+def _recent(base, pbp, tg, model, pressure, teams, layout):
+    """Each team's last 5, 10 and 15 games: team stats, fingerprint, player totals."""
+    teams = sorted(teams)
+    out, players = {}, {}
+    mine = tg[tg["team"].isin(teams)]
+    for n in windows.active(mine.groupby("team").size().tolist()):
+        W = _window_frame(pbp, mine, n)
+        out[n], players[n] = {t: {"fp": {}} for t in teams}, {}
+        for k, src in (("all", W), ("neutral", _neutral(W))):
+            st, al = _season_team(src, model, teams)
+            sec = _split_by_team(_team_season_sections(st, al, pressure))
+            S_ = pf.season_profiles(src, teams)
+            for t in teams:
+                if t in sec and t in S_["off_score"].index:
+                    out[n][t][k] = windows.pack_cells(sec[t])
+                    out[n][t]["fp"][k] = windows.pack_fp(pf.season_fingerprint(S_, t))
+        tables = _player_tables(ts.season_frame(W[W["posteam"].isin(teams)]), model, None, pressure)
+        for name, top in (("passing", 5), ("rushing", 5), ("receiving", 8)):
+            tb = tables[name]
+            for t, d in tb["df"].groupby("team"):
+                for _, r in d.nlargest(top, tb["qc"]).iterrows():
+                    players[n].setdefault(t, {}).setdefault(r["pid"], {})[name] = {"v": [r.get(c) for c, _, _, _ in tb["cols"]]}
+    windows.write(base, layout, out, players)
 
 
 def _ranked(df, cat, per_game_label=True):
@@ -243,8 +328,8 @@ def _ranked(df, cat, per_game_label=True):
     return rows
 
 
-def _team_season_sections(st, al):
-    return [
+def _team_season_sections(st, al, pressure):
+    return [{"title": title, "rows": _ranked(st, rows)} for title, rows in _box_rows(pressure)] + [
         {"title": "Offense", "rows": _ranked(st, _keep(ts.OFFENSE))},
         {"title": "Defense", "rows": _ranked(al, ALLOWED) + _ranked(st, [r for r in _keep(ts.DEFENSE) if r[0] not in ("def_plays", "drives")])},
         {"title": "Field Position & Penalties", "rows": _ranked(st, _keep(ts.FIELD))},
@@ -279,19 +364,24 @@ def _season_players(pbp, model, pressure):
     return _player_tables(sf, model, None, pressure)
 
 
-def _leaders(season_tables, roster, n=20):
+TOTALS = {"epa", "roye", "rush_yds", "yacoe"}  # counting stats: everyone is ranked, no minimum
+
+
+def _leaders(season_tables, roster, teams=None):
     out = {}
     for name, stats in (CFG["leaders"] or LEADERS).items():
         df = season_tables[name]["df"]
         vcol, vlabel = VOLUME[name]
         need = max(1, 0.35 * df[vcol].max())
-        q = df[df[vcol] >= need]
+        if teams is not None:
+            df = df[df["team"].isin(teams)]
+        q, below = df[df[vcol] >= need], df[df[vcol] >= 0.1 * df[vcol].max()]
         lists = []
         for key, label, fmt in stats:
-            top = q.dropna(subset=[key]).nlargest(n, key)
-            lists.append({"label": label, "fmt": fmt, "min": f"{int(np.ceil(need))} {vlabel}",
+            rows = windows.leader_rows(df, key) if key in TOTALS else windows.leader_rows(q, key, below=below)
+            lists.append({"label": label, "fmt": fmt, "min": "" if key in TOTALS else f"{int(np.ceil(need))} {vlabel}",
                           "rows": [{"pid": r["pid"], "name": roster.get(r["pid"], {}).get("name", r["name"]), "team": r["team"],
-                                    "v": r[key], "n": r[vcol]} for _, r in top.iterrows()]})
+                                    "v": r[key], "n": r[vcol], **({"u": 1} if u else {})} for _, r, u in rows]})
         out[name] = lists
     return out
 
@@ -694,8 +784,8 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
     opp_epa = tg.set_index(["game_id", "team"])["epa_play"]
     team_sections, SP = {}, {}
     for k, src in [("all", pbp), ("neutral", _neutral(pbp))]:
-        st, al = _season_team(src)
-        team_sections[k] = _split_by_team(_team_season_sections(st, al))
+        st, al = _season_team(src, model, X["teams"])
+        team_sections[k] = _split_by_team(_team_season_sections(st, al, pressure))
         SP[k] = pf.season_profiles(src, X["teams"])
         if X["teams"] is not None:  # rank thresholds are on a 32-team scale
             SP[k]["scale"], SP[k]["n"] = SP[k]["n"], 32
@@ -729,6 +819,8 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
     write_json(os.path.join(base, "previews.json"), pv)
     write_json(os.path.join(base, "teams.json"), {"through": label(int(tg["week"].max())),
                                                   "teams": teams_out})
+    one = next(iter(teams_out.values()))["sections"]
+    _recent(base, pbp, tg, model, pressure, list(teams_out), {k: windows.pack_layout(v) for k, v in one.items()})
 
     # players: index, per-team game logs with season totals, leaders
     season_tables = _season_players(pbp, model, pressure)
@@ -773,7 +865,7 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
         "shards": shards or None,
         "columns": {n: [{"label": l, "fmt": f} for _, l, f, _ in t["cols"]] for n, t in V["players"].items()},
         "players": index,
-        "leaders": _leaders(season_tables, {p: {"name": i["name"]} for p, i in index.items()}),
+        "leaders": _leaders(season_tables, {p: {"name": i["name"]} for p, i in index.items()}, X["teams"]),
     })
 
     names = {p: {"name": i["name"]} for p, i in index.items()}

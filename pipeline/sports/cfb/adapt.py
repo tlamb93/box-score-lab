@@ -169,7 +169,7 @@ def adapt(raw, sched_ids, codes, season):
     out["sack"] = sack
     out["interception"] = intc
     out["complete_pass"] = ((p["completion"].fillna(0) == 1) & (passf == 1)).astype(int)
-    out["pass_touchdown"] = p["pass_td"].fillna(0).astype(int)
+    out["pass_touchdown"] = ((p["pass_td"].fillna(0) == 1) & (out["complete_pass"] == 1)).astype(int)
     out["rush_touchdown"] = p["rush_td"].fillna(0).astype(int)
     out["touchdown"] = ((out["pass_touchdown"] == 1) | (out["rush_touchdown"] == 1)).astype(int)
     gained = p["yards_gained"].fillna(0)
@@ -250,6 +250,10 @@ def adapt(raw, sched_ids, codes, season):
     out["receiver_player_id"] = rec_id.where((passf == 1) & (sack == 0))
     out["receiver_player_name"] = rec_nm.where((passf == 1) & (sack == 0))
     comp = out["complete_pass"] == 1
+    # The feed often credits a passing touchdown to the passer, or to nobody:
+    # it belongs to the receiver (and a rushing one to the runner).
+    out["td_player_id"] = out["td_player_id"].mask(out["pass_touchdown"] == 1, out["receiver_player_id"]).mask(
+        (out["rush_touchdown"] == 1) & (out["fumble"] == 0), out["rusher_player_id"])
     out["passing_yards"] = np.where(comp, gained, 0)
     out["receiving_yards"] = np.where(comp, gained, np.nan)
     out["rushing_yards"] = np.where(rushf == 1, gained, np.nan)

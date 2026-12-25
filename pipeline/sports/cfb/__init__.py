@@ -73,6 +73,13 @@ def _frame(season, info, sched, cache_dir, refresh, current):
     return adapt.adapt(raw, ids, adapt.team_codes(info), season)
 
 
+def _save(df, path):
+    """Write, then rename into place, so another season's build never reads half a file."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    df.to_parquet(tmp)
+    os.replace(tmp, path)
+
+
 def _models(season, frame, info, cache_dir, refresh):
     """Fit on every cached season up to this one (adapted frames are cached)."""
     frames = []
@@ -84,7 +91,7 @@ def _models(season, frame, info, cache_dir, refresh):
             sc, _ = _schedule(s, info, cache_dir, False, False)
             f = _frame(s, info, sc, cache_dir, False, False)
             if f is not None:
-                f.to_parquet(path)
+                _save(f, path)
                 frames.append(f)
     frames.append(frame)
     m = models.fit(frames)
@@ -165,7 +172,7 @@ def build(season, out_dir, cache_dir, refresh=False):
     raw = _load("pbp", season, cache_dir, refresh, current)
     f = _frame(season, info, sched, cache_dir, refresh, current)
     os.makedirs(os.path.join(cache_dir, "cfb"), exist_ok=True)
-    f.to_parquet(os.path.join(cache_dir, "cfb", f"adapted_{season}.parquet"))
+    _save(f, os.path.join(cache_dir, "cfb", f"adapted_{season}.parquet"))
     # Part of the season in plain play text (2025 weeks 1-8): no air yards or
     # formation, so those stats are left out for the whole season.
     partial = bool((f.groupby("game_id")["rich"].first() == 0).mean() > 0.1)

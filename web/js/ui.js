@@ -1,7 +1,7 @@
 import { esc, chip, fmt, ord } from './format.js';
 import { collapsibles } from './collapse.js';
 
-export const state = { pct: false, neutral: false };
+export const state = { pct: false, neutral: false, win: 0, tview: '' };  // win: team pages' last-N filter, 0 = season
 try {
   state.pct = localStorage.getItem('pctMode') === '1';
   state.neutral = localStorage.getItem('neutral') === '1';
@@ -87,6 +87,16 @@ export function toolbar(compareText, neutral = true) {
     </span>
   </div>`;
 }
+// Draw the page again in place: same scroll position, focus back on the control used.
+export function redraw(rerender, focusId) {
+  const y = scrollY;
+  return rerender().then(() => {
+    tidy(document.getElementById('app'));
+    document.dispatchEvent(new Event('bsl-redraw'));
+    scrollTo({ top: y, behavior: 'instant' });
+    document.getElementById(focusId)?.focus({ preventScroll: true });
+  });
+}
 export function bindToolbar(rerender) {
   const body = document.getElementById('body');
   body?.classList.toggle('pct-mode', state.pct);
@@ -97,7 +107,7 @@ export function bindToolbar(rerender) {
   });
   document.getElementById('nm')?.addEventListener('click', () => {
     state.neutral = !state.neutral; save();
-    const y = scrollY; rerender().then(() => { tidy(document.getElementById('app')); scrollTo(0, y); });
+    redraw(rerender, 'nm');
   });
 }
 
