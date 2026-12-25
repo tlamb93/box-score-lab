@@ -218,3 +218,13 @@ def attach(path, preds, record, write_json):
         pv.setdefault(gid, {})["pred"] = p
     pv["_model"] = record
     write_json(path, pv)
+
+
+def attach_env(path, env, write_json):
+    """Add each upcoming game's roof and forecast to previews.json, as "env"."""
+    import json
+    with open(path) as f:
+        pv = json.load(f)
+    for gid, e in env.items():
+        pv.setdefault(gid, {})["env"] = e
+    write_json(path, pv)

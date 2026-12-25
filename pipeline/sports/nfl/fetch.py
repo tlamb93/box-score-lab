@@ -56,6 +56,34 @@ def participation(season, cache_dir, refresh=False):
     return df.rename(columns={"nflverse_game_id": "game_id"})
 
 
+def participation_scheme(season, cache_dir, refresh=False):
+    """Personnel and coverage per play, from the same after-the-season file."""
+    path = os.path.join(cache_dir, "nfl", f"participation_{season}.parquet")
+    try:
+        _download(PART_URL.format(season=season), path, refresh)
+        df = pd.read_parquet(path, columns=["nflverse_game_id", "play_id", "offense_personnel", "defense_man_zone_type", "defense_coverage_type"])
+    except Exception as e:
+        print("no personnel or coverage data for", season, "-", e)
+        return None
+    return df.rename(columns={"nflverse_game_id": "game_id"})
+
+
+FTN_URL = "https://github.com/nflverse/nflverse-data/releases/download/ftn_charting/ftn_charting_{season}.parquet"
+
+
+def ftn(season, cache_dir, refresh=False):
+    """FTN's hand charting per play: formation, motion, play action, box, blitz."""
+    path = os.path.join(cache_dir, "nfl", f"ftn_{season}.parquet")
+    try:
+        _download(FTN_URL.format(season=season), path, refresh, max_age_hours=12)
+        df = pd.read_parquet(path)
+    except Exception as e:
+        print("no FTN charting for", season, "-", e)
+        return None
+    df = df.drop(columns=["ftn_game_id", "season", "week", "ftn_play_id", "date_pulled"])
+    return df.rename(columns={"nflverse_game_id": "game_id", "nflverse_play_id": "play_id"}).drop_duplicates(["game_id", "play_id"])
+
+
 def players(cache_dir, refresh=False):
     path = os.path.join(cache_dir, "nfl", "players.csv")
     _download(PLAYERS_URL, path, refresh, max_age_hours=24 * 7)
