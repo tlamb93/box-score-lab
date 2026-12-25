@@ -904,6 +904,14 @@ def _players(base, pg, PP, tg, gid_of, box_cols):
         lt = last_team.get(pid)
         if lt in info["teams"]:
             info["teams"] = [t for t in info["teams"] if t != lt] + [lt]
+    # on the current team's file: the whole season for a traded player, and
+    # the player's last 5/10/15 games
+    line = lambda d: [{"v": v[k]} for v in (_season_row(d)[0],) for k, _, _, _, _ in st.BOX]
+    for pid, sub in pg.sort_values(["week", "game_id"]).groupby("pid", sort=False):
+        box = logs[last_team[pid]][pid]["box"]
+        if sub["team"].nunique() > 1:
+            box["all"] = line(sub)
+        box["last"] = {str(n): line(sub.tail(n)) for n in windows.active([len(sub)])}
     for pid, prof in _profiles(pg).items():
         lt = last_team.get(pid)
         if lt in logs and pid in logs[lt]:

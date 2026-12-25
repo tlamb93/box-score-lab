@@ -53,6 +53,8 @@ def _info(season, cache_dir, refresh):
 
 def _schedule(season, info, cache_dir, refresh, current):
     s = _load("sched", season, cache_dir, refresh, current)
+    if current:
+        s = _upcoming(s, season, cache_dir)
     fbs = set(info.loc[info["classification"] == "fbs", "team_id"])
     s = s[s["home_id"].isin(fbs) | s["away_id"].isin(fbs)].copy()
     s["game_id"] = s["game_id"].astype(int)
@@ -63,6 +65,56 @@ def _schedule(season, info, cache_dir, refresh, current):
     return s, last_reg
 
 
+BOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?groups=80&limit=300&dates={y}&seasontype={t}&week={w}"
+
+
+def _upcoming(s, season, cache_dir):
+    """The season schedule file only lists finished games. Add what ESPN's
+    scoreboard has for the week being played, the next one and the bowls:
+    games to come (with the betting line) and finals the file hasn't got yet.
+    Matchups still to be decided (TBD) are left out. Offline -> unchanged."""
+    path = os.path.join(cache_dir, "cfb", f"board_{season}.json")
+    reg = s[s["season_type"] == 2]
+    last = int(reg["week"].max()) if len(reg) else 1
+    try:
+        if not os.path.exists(path) or time.time() - os.path.getmtime(path) > 3 * 3600:
+            ev = []
+            for t, w in ((2, last), (2, last + 1), (3, 1)):
+                req = urllib.request.Request(BOARD_URL.format(y=season, t=t, w=w), headers={"User-Agent": "box-score-lab"})
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    ev += json.load(r).get("events", [])
+            with open(path + ".part", "w") as fh:
+                json.dump(ev, fh)
+            os.replace(path + ".part", path)
+        with open(path) as fh:
+            ev = json.load(fh)
+    except Exception as e:
+        print("no CFB scoreboard -", e)
+        return s
+    have = set(s.loc[s["status"] == "STATUS_FINAL", "game_id"].astype(int))
+    rows = []
+    for e in ev:
+        c = e["competitions"][0]
+        side = {x["homeAway"]: x for x in c["competitors"]}
+        st = e["status"]["type"]["name"]
+        if int(e["id"]) in have or e.get("season", {}).get("year") != season or st not in ("STATUS_FINAL", "STATUS_SCHEDULED"):
+            continue
+        if min(int(x["team"]["id"]) for x in side.values()) < 0:
+            continue
+        odds = next((o for o in c.get("odds") or [] if o), {})
+        done = st == "STATUS_FINAL"
+        rows.append({"game_id": int(e["id"]), "season": season, "week": int(e["week"]["number"]), "season_type": int(e["season"]["type"]),
+                     "game_date": e["date"], "neutral_site": bool(c.get("neutralSite")), "status": st,
+                     "venue": (c.get("venue") or {}).get("fullName"), "spread": odds.get("spread"), "over_under": odds.get("overUnder"),
+                     **{f"{k}_id": int(x["team"]["id"]) for k, x in side.items()},
+                     **{f"{k}_abbreviation": x["team"].get("abbreviation") for k, x in side.items()},
+                     **{f"{k}_score": float(x["score"]) if done else np.nan for k, x in side.items()}})
+    if not rows:
+        return s
+    new = pd.DataFrame(rows).drop_duplicates("game_id")
+    return pd.concat([s[~s["game_id"].astype(int).isin(new["game_id"])], new], ignore_index=True)
+
+
 def _frame(season, info, sched, cache_dir, refresh, current):
     raw = _load("pbp", season, cache_dir, refresh, current)
     if raw is None:
@@ -70,7 +122,9 @@ def _frame(season, info, sched, cache_dir, refresh, current):
     raw = raw.copy()
     raw["game_id"] = raw["game_id"].astype(int)
     ids = {g: (w, t) for g, w, t in zip(sched["game_id"], sched["wk"], sched["type"])}
-    return adapt.adapt(raw, ids, adapt.team_codes(info), season)
+    fin = sched[sched["status"] == "STATUS_FINAL"].dropna(subset=["home_score", "away_score"])
+    finals = {g: (h, a) for g, h, a in zip(fin["game_id"], fin["home_score"], fin["away_score"])}
+    return adapt.adapt(raw, ids, adapt.team_codes(info), season, finals)
 
 
 def _save(df, path):
@@ -162,7 +216,7 @@ def _shard_name(conf):
 
 def build(season, out_dir, cache_dir, refresh=False):
     import shutil
-    current = season >= datetime.now().year
+    current = season >= (datetime.now() - pd.Timedelta(days=212)).year  # a season runs into January
     info = _info(season, cache_dir, refresh)
     codes = adapt.team_codes(info)
     sched, last_reg = _schedule(season, info, cache_dir, refresh, current)
@@ -202,8 +256,10 @@ def build(season, out_dir, cache_dir, refresh=False):
             codes.get(info.set_index("team_id")["school"].get(row["away_id"]), adapt.code_of(row["away_abbreviation"]))
         when = pd.Timestamp(row["game_date"]).tz_convert("America/New_York")
         final = row["status"] == "STATUS_FINAL" and not pd.isna(row["home_score"])
-        spread = sp["spread"].get(gid) if len(sp) else np.nan
-        tot = sp["over_under"].get(gid) if len(sp) else np.nan
+        spread = sp["spread"].get(gid, np.nan) if len(sp) else np.nan
+        tot = sp["over_under"].get(gid, np.nan) if len(sp) else np.nan
+        if not final and "spread" in ss:  # from the scoreboard
+            spread, tot = row["spread"], row["over_under"]
         rows.append({"game_id": g, "season": season, "week": int(row["wk"]), "gameday": when.strftime("%Y-%m-%d"),
                      "gametime": when.strftime("%H:%M"), "away_team": a, "home_team": h,
                      "home_score": float(row["home_score"]) if final else np.nan,

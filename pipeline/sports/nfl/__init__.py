@@ -364,6 +364,30 @@ def _season_players(pbp, model, pressure):
     return _player_tables(sf, model, None, pressure)
 
 
+def _player_span(name, d, cols):
+    """One player's line over any set of player-games (one of _player_tables'
+    game rows each): counts add up, rates are rebuilt from what's under them."""
+    t = lambda k: float(d[k].fillna(0).sum()) if k in d else 0.0
+    div = lambda a, b: a / b if b else None
+    def wavg(k, w):
+        ok = d[k].notna() & (d[w] > 0)
+        return div(float((d.loc[ok, k] * d.loc[ok, w]).sum()), float(d.loc[ok, w].sum()))
+    def share(part, k):  # the team's total is part / share in each game
+        ok = d[k].notna() & (d[k] > 0)
+        whole = float((d.loc[ok, part] / d.loc[ok, k]).sum())
+        return div(float(d.loc[ok, part].sum()), whole)
+    rate = {
+        "passing": {"cmp_att": lambda: f"{int(t('cmp'))}/{int(t('att'))}", "cmp_pct": lambda: div(t("cmp"), t("att")),
+                    "cpoe": lambda: wavg("cpoe", "att"), "epa_play": lambda: div(t("epa"), t("plays")),
+                    "ttt": lambda: wavg("ttt", "plays"), "press": lambda: wavg("press", "plays"),
+                    "epa_clean": lambda: wavg("epa_clean", "plays"), "epa_press": lambda: wavg("epa_press", "plays")},
+        "rushing": {"ypc": lambda: div(t("rush_yds"), t("rush")), "epa_rush": lambda: div(t("epa"), t("rush"))},
+        "receiving": {"tgt_share": lambda: share("tgt", "tgt_share"), "air_share": lambda: share("air", "air_share"),
+                      "adot": lambda: wavg("adot", "tgt"), "epa_tgt": lambda: div(t("epa"), t("tgt"))},
+    }[name]
+    return [{"v": rate[k]() if k in rate else t(k)} if k in d else {"v": None} for k, _, _, _ in cols]
+
+
 TOTALS = {"epa", "roye", "rush_yds", "yacoe"}  # counting stats: everyone is ranked, no minimum
 
 
@@ -839,6 +863,7 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
                 logs.setdefault(r["team"], {}).setdefault(pid, {}).setdefault(name, {"games": []})["games"].append(
                     {"game": r["game"], "week": r["week"], "opp": None, "cells": r["cells"]})
     opp_of = tg.set_index(["game_id", "team"])["opp"]
+    by_pid = {name: dict(tuple(t["df"].sort_values("week").groupby("pid"))) for name, t in V["players"].items()}
     for team, players in logs.items():
         for pid, tables in players.items():
             for name, tbl in tables.items():
@@ -848,7 +873,15 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
                 srow = st["df"][st["df"]["pid"] == pid]
                 if len(srow):
                     r = srow.iloc[0]
-                    tbl["season"] = [{"v": r[k]} if k in r else {"v": None} for k, _, _, _ in st["cols"]]
+                    full = [{"v": r[k]} if k in r else {"v": None} for k, _, _, _ in st["cols"]]
+                    mine = by_pid[name][pid]
+                    here = mine[mine["team"] == team]
+                    if len(here) == len(mine):
+                        tbl["season"] = full
+                    else:  # played for two teams: this one's games, and the whole season
+                        tbl["season"], tbl["all"] = _player_span(name, here, st["cols"]), full
+                    if mine["team"].iloc[-1] == team:
+                        tbl["last"] = {str(n): _player_span(name, mine.tail(n), st["cols"]) for n in windows.active([len(mine)])}
         if X["shard"] is None:
             write_json(os.path.join(base, "players", f"{team}.json"), players)
     shards = {}

@@ -376,13 +376,13 @@ def _game_variant(tg, TP, MED, idx, teams, gid, day, sk, gl, PP, PMED, GP, GMED)
     defense = _box(grp("defense"), st.SKATER_BOX, PP, PMED["defense"], day, teams, "toi", st.MIN_TOI)
     note = (f"Shaded for {{}} with {st.MIN_TOI}+ minutes, against every such game by a {{}} this season. xGameSc is this app's "
                        "expected-goals Game Score (see the glossary). xG is the player's own expected goals; "
-                       "xG% is the share of expected goals his team had while he was on the ice (all situations); xG% On-Ice and Off-Ice are the same "
-                       "share at 5-on-5 with him on and off the ice (shaded with 3+ minutes at 5-on-5; Off-Ice is flipped, since a weak team without "
-                       "him flatters him), and Rel xG% is the difference. Adj xG% is his 5-on-5 on-ice xG% with one xG of league-average play (about 12 "
-                       "minutes) blended in, so a few lucky shifts can't top the list; xG Diff is 5-on-5 xG for minus against with him on the ice. GameSc is Dom Luszczyszyn's Game Score. TOI and HIT are not shaded.")
+                       "xG% is the share of expected goals the skater's team had while they were on the ice (all situations); xG% On-Ice and Off-Ice are the same "
+                       "share at 5-on-5 with them on and off the ice (shaded with 3+ minutes at 5-on-5; Off-Ice is flipped, since a weak team without "
+                       "a player flatters them), and Rel xG% is the difference. Adj xG% is the 5-on-5 on-ice xG% with one xG of league-average play (about 12 "
+                       "minutes) blended in, so a few lucky shifts can't top the list; xG Diff is 5-on-5 xG for minus against with them on the ice. GameSc is Dom Luszczyszyn's Game Score. TOI and HIT are not shaded.")
     forwards["note"], defense["note"] = note.format("forwards", "forward"), note.format("defensemen", "defenseman")
     goalies = _box(gl, st.GOALIE_BOX, GP, GMED, day, teams, "toi", st.MIN_G_TOI)
-    goalies["note"] = (f"Shaded for goalies with {st.MIN_G_TOI}+ minutes. xGA is the expected goals of the unblocked shots he faced; GSAx (goals saved "
+    goalies["note"] = (f"Shaded for goalies with {st.MIN_G_TOI}+ minutes. xGA is the expected goals of the unblocked shots the goalie faced; GSAx (goals saved "
                        "above expected) is xGA minus goals allowed. HD SV% is the save percentage on high-danger shots (xG of 15% or more).")
     return {
         "team_sections": [
@@ -643,9 +643,9 @@ SK_WHEEL = [
     ("Goal scoring", [("g60", 1), ("g_gp", 1)], "Goals per 60 minutes and per game."),
     ("Shooting", [("ixg60", 1), ("sog60", 1), ("gax", 1)], "Getting chances and burying them: individual xG and shots per 60, and goals above expected."),
     ("Playmaking", [("a1_60", 1), ("a60", 1)], "Primary assists and all assists per 60."),
-    ("Play driving", [("on5", 1), ("cf_pct5", 1)], "His team's share of 5-on-5 expected goals and shot attempts with him on the ice."),
-    ("Impact", [("rel5", 1), ("xgs", 1)], "5-on-5 xG% with him on the ice minus without him, and xGameSc per game."),
-    ("Defense", [("xga60_on", -1), ("blk60", 1)], "Expected goals allowed per 60 with him on the ice at 5-on-5 (lower is better) and blocked shots per 60."),
+    ("Play driving", [("on5", 1), ("cf_pct5", 1)], "The team's share of 5-on-5 expected goals and shot attempts with the player on the ice."),
+    ("Impact", [("rel5", 1), ("xgs", 1)], "5-on-5 xG% with the player on the ice minus without them, and xGameSc per game."),
+    ("Defense", [("xga60_on", -1), ("blk60", 1)], "Expected goals allowed per 60 with the player on the ice at 5-on-5 (lower is better) and blocked shots per 60."),
     ("Puck winning", [("take60", 1), ("give60", -1)], "Takeaways per 60, and giveaways per 60 (fewer is better)."),
     ("Discipline", [("pen_diff60", 1)], "Penalties drawn minus penalties taken, per 60."),
 ]
@@ -756,6 +756,16 @@ def _players(base, sk, gl, PP, GP, tg, gid_of):
         lt = last_team.get(pid)
         if lt in info["teams"]:
             info["teams"] = [t for t in info["teams"] if t != lt] + [lt]
+    # on the current team's file: the whole season for a traded player, and
+    # the player's last 5/10/15 games
+    for df, key, box, season_fn in ((fw, "forwards", st.SKATER_BOX, _skater_season), (de, "defense", st.SKATER_BOX, _skater_season),
+                                    (gl, "goalies", st.GOALIE_BOX, _goalie_season)):
+        for pid, sub in df.sort_values(["day", "game_id"]).groupby("pid", sort=False):
+            tbl = logs[sub["team"].iloc[-1]][pid][key]
+            line = lambda d: [{"v": season_fn(d)[0].get(k)} for k, _, _, _, _ in box]
+            if sub["team"].nunique() > 1:
+                tbl["all"] = line(sub)
+            tbl["last"] = {str(n): line(sub.tail(n)) for n in windows.active([len(sub)])}
     gmax = sk.groupby("pid").size().max()
     sk_need = max(1, int(0.35 * gmax))
     # profiles compare each forward with forwards and each defenseman with defensemen

@@ -80,8 +80,29 @@ def _spot_ytg(game, tok, n, off, dfn, tokmap):
     return np.nan
 
 
-def adapt(raw, sched_ids, codes, season):
-    """raw: cfbfastR pbp for one season. sched_ids: ESPN ids -> (week, type)."""
+def _rulings(p):
+    """Plays the feed's flags get wrong, read from the play text:
+    void = the whole play was wiped out by a penalty (NO PLAY);
+    nul_td = the touchdown was taken off the board (a penalty, or replay put
+    the runner down short or the pass on the ground) but the play stands;
+    inc = ruled incomplete, though flagged as a catch.
+    Text after "(Original Play" is the call before a review, and a NO PLAY
+    after a touchdown or on a conversion try belongs to the try."""
+    full = p["play_text"].fillna("")
+    txt = full.str.split("(Original Play", regex=False).str[0]
+    scrim = (p["rush"].fillna(0) == 1) | (p["pass"].fillna(0) == 1)
+    head = txt.str.split(r"TOUCHDOWN(?! nullified)|attempt", regex=True).str[0]
+    void = scrim & head.str.contains("NO PLAY")
+    flagged = (p["pass_td"].fillna(0) == 1) | (p["rush_td"].fillna(0) == 1)
+    nul_td = scrim & (txt.str.contains("TOUCHDOWN nullified")
+                      | (flagged & full.str.contains("OVERTURNED") & ~txt.str.contains(r"TOUCHDOWN(?! nullified)")))
+    inc = scrim & head.str.contains("pass incomplete") & ~head.str.contains("pass complete")
+    return void, nul_td, inc
+
+
+def adapt(raw, sched_ids, codes, season, finals=None):
+    """raw: cfbfastR pbp for one season. sched_ids: ESPN ids -> (week, type).
+    finals: ESPN ids -> (home, away) final score."""
     p = raw[raw["game_id"].isin(sched_ids)].copy()
     p = p[p["pos_team"].notna()]
     p = _sort(p)
@@ -92,6 +113,10 @@ def adapt(raw, sched_ids, codes, season):
     rich = p[sc_]["play_text"].fillna("").str.contains("#").groupby(p.loc[sc_, "game_id"]).mean() > 0.5
     rich = p["game_id"].map(rich).fillna(False).astype(bool)
     code = lambda s: codes.get(s) or code_of(s)[:6]
+
+    void, nul_td, inc = _rulings(p)
+    for c in ("touchdown_player_id",):
+        p[c] = p[c].astype(object).mask(void | nul_td)
 
     out = pd.DataFrame(index=p.index)
     wk = p["game_id"].map(lambda g: sched_ids[g][0])
@@ -124,14 +149,20 @@ def adapt(raw, sched_ids, codes, season):
     out["play_type"] = np.select(
         [passf == 1, rushf == 1, kick, punt, fg, pt == "Penalty"],
         ["pass", "run", "kickoff", "punt", "field_goal", "no_play"], default=None)
+    out.loc[void & ~two, "play_type"] = "no_play"
     out["special"] = (kick | punt | fg).astype(int)
     out["down"] = p["down"].where(p["down"].between(1, 4))
     out["ydstogo"] = p["distance"]
     out["yardline_100"] = p["yards_to_goal"]
     out["goal_to_go"] = p["Goal_To_Go"].fillna(False).astype(int)
-    out["yards_gained"] = p["yards_gained"]
-    out["epa"] = p["EPA"]
-    out["qb_epa"] = p["EPA"]
+    out["yards_gained"] = p["yards_gained"].mask(void, 0)
+    # A nullified touchdown is still valued as seven points in the feed: use
+    # the spot the offense really had on the next snap instead.
+    nxt = lambda c: p.groupby("game_id")[c].shift(-1)
+    same = nxt("pos_team") == p["pos_team"]
+    epa = p["EPA"].mask(nul_td, (nxt("ep_before") - p["ep_before"]).where(same))
+    out["epa"] = epa
+    out["qb_epa"] = epa
     out["ep"] = p["ep_before"]
     out["qtr"] = p["period"]
     secs = p["clock_minutes"].fillna(0) * 60 + p["clock_seconds"].fillna(0)
@@ -150,12 +181,17 @@ def adapt(raw, sched_ids, codes, season):
     ph = p["pos_team"] == p["home"]
     out["vegas_wp"] = p["wp_before"]
     out["vegas_home_wp"] = p["home_wp_before"]
-    out["vegas_home_wpa"] = p["home_wp_after"] - p["home_wp_before"]
+    out["vegas_home_wpa"] = (p["home_wp_after"] - p["home_wp_before"]).mask(nul_td, nxt("home_wp_before") - p["home_wp_before"])
 
     # running score (the feed's score can dip for a play when plays are out
-    # of order; the running maximum ignores those dips)
-    hs = pd.Series(np.where(ph, p["pos_team_score"], p["def_pos_team_score"]), index=p.index).groupby(p["game_id"]).cummax()
-    as_ = pd.Series(np.where(ph, p["def_pos_team_score"], p["pos_team_score"]), index=p.index).groupby(p["game_id"]).cummax()
+    # of order; the running maximum ignores those dips). Points for a
+    # nullified touchdown, or beyond the final score, never counted.
+    def running(home):
+        v = pd.Series(np.where(ph == home, p["pos_team_score"], p["def_pos_team_score"]), index=p.index).astype(float)
+        if finals:
+            v = v.mask(v > p["game_id"].map(lambda g: finals.get(g, (np.nan, np.nan))[0 if home else 1]))
+        return v.mask(nul_td).groupby(p["game_id"]).cummax().groupby(p["game_id"]).ffill().fillna(0)
+    hs, as_ = running(True), running(False)
     out["total_home_score"] = hs
     out["total_away_score"] = as_
     prev_h = hs.groupby(p["game_id"]).shift(1).fillna(0)
@@ -164,23 +200,23 @@ def adapt(raw, sched_ids, codes, season):
     out["posteam_score_post"] = np.where(ph, hs, as_)
 
     # result flags
-    sack = p["sack"].fillna(0).astype(int)
-    intc = p["int"].fillna(0).astype(int)
+    sack = p["sack"].fillna(0).astype(int).mask(void, 0)
+    intc = p["int"].fillna(0).astype(int).mask(void, 0)
     out["sack"] = sack
     out["interception"] = intc
-    out["complete_pass"] = ((p["completion"].fillna(0) == 1) & (passf == 1)).astype(int)
-    out["pass_touchdown"] = ((p["pass_td"].fillna(0) == 1) & (out["complete_pass"] == 1)).astype(int)
-    out["rush_touchdown"] = p["rush_td"].fillna(0).astype(int)
+    out["complete_pass"] = ((p["completion"].fillna(0) == 1) & (passf == 1) & ~void & ~inc).astype(int)
+    out["pass_touchdown"] = ((p["pass_td"].fillna(0) == 1) & (out["complete_pass"] == 1) & ~nul_td).astype(int)
+    out["rush_touchdown"] = p["rush_td"].fillna(0).astype(int).mask(void | nul_td, 0)
     out["touchdown"] = ((out["pass_touchdown"] == 1) | (out["rush_touchdown"] == 1)).astype(int)
-    gained = p["yards_gained"].fillna(0)
+    gained = out["yards_gained"].fillna(0)
     scrim = (passf == 1) | (rushf == 1)
     out["first_down"] = (scrim & (sack == 0) & (intc == 0) & ((gained >= p["distance"]) | (out["touchdown"] == 1))
                          & ~pt.str.contains("Fumble Recovery \\(Opponent\\)|Fumble Return")).astype(int)
     out["tackled_for_loss"] = ((rushf == 1) & (gained < 0)).astype(int)
-    out["fumble"] = p["fumble_vec"].fillna(0).astype(int)
+    out["fumble"] = p["fumble_vec"].fillna(0).astype(int).mask(void, 0)
     out["fumble_forced"] = p["fumble_forced_player_id"].notna().astype(int)
     lost_scrim = pt.str.contains("Fumble Recovery \\(Opponent\\)|Fumble Return Touchdown")
-    out["fumble_lost"] = (lost_scrim & scrim).astype(int)
+    out["fumble_lost"] = (lost_scrim & scrim & ~void).astype(int)
     out["fumbled_1_team"] = out["posteam"]
     out["fumbled_1_player_id"] = p["fumble_player_id"]
     out["fumbled_2_player_id"] = None
