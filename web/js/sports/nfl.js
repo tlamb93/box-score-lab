@@ -47,7 +47,8 @@ export const FOOTBALL = {
 
 export default {
   id: 'nfl',
-  credit: 'Data: nflverse play-by-play (EPA, CPOE and win-probability models by nflfastR). Rush yards expected and the fourth-down model are this app’s own.',
+  scheme: true,  // previews have a Scheme & Strategy section
+  credit: 'Data: nflverse play-by-play (EPA, CPOE and win-probability models by nflfastR) and FTN Data charting via nflverse (CC-BY-SA 4.0). Weather: NOAA and ESPN. Rush yards expected and the fourth-down model are this app’s own.',
   name: 'NFL',
   periodName: 'Week',
   playerSections: [

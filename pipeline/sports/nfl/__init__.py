@@ -11,7 +11,7 @@ import predict
 import windows
 from prose import Voice
 from common import season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
-from . import analysis, fetch, fourth, luck, narrative, profile as pf, player_stats as ps, plays, rye, team_stats as ts
+from . import analysis, fetch, fourth, luck, narrative, profile as pf, player_stats as ps, plays, rye, scheme, team_stats as ts, weather
 from .teams import as_json as teams_json
 
 SPORT = {"id": "nfl", "name": "NFL"}
@@ -570,6 +570,12 @@ def build(season, out_dir, cache_dir, refresh=False):
                                    inj=fetch.injuries(season, cache_dir, refresh), names=fetch.players(cache_dir)["display_name"].to_dict())
         preds, rec = football_predictions(sched, "nfl", season, cache_dir, prev=prev[prev["season"] == season - 1], avail=avail)
         predict.attach(os.path.join(base, "previews.json"), preds, rec, write_json)
+        if sched["home_score"].isna().any():  # previews still to come: how each team plays, and the weather
+            _, fmodel, _ = _models(season, cache_dir, pbp, False)
+            sc = scheme.build(season, pbp, sched, fmodel, {t: v["name"] for t, v in teams_json().items()}, cache_dir, refresh)
+            if sc:
+                write_json(os.path.join(base, "scheme.json"), sc)
+            predict.attach_env(os.path.join(base, "previews.json"), weather.build(sched), write_json)
     weeks = {}
     for _, g in sched.sort_values(["week", "gameday", "gametime"]).iterrows():
         w = int(g["week"])

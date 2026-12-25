@@ -32,6 +32,11 @@ through a sport registry.
   defense with league ranks, recent form, key players and the betting line,
   plus a short strengths-and-weaknesses write-up for each team that weighs
   what it does well against what the opponent does well or badly.
+* **Scheme & Strategy** (NFL previews): each offense's identity, personnel and
+  formations, the head coach's fourth-down aggressiveness and decision
+  quality, and man/zone and specific coverage rates.
+* **Weather and roof** at the top of NFL previews: outdoors, dome, or partial
+  dome (retractable roof or open sides), with the kickoff forecast.
 * **The takeaway**: under each offensive and defensive game write-up, a
   one-line summary in a coach's or analyst's voice. The lines are generic
   and are not quotes from real people. Each is picked by the main theme of
@@ -67,6 +72,13 @@ play-by-play nightly during the season, so schedule it once a day.
   EPA, success, CPOE and series fields.
 * Schedule and scores: `nflverse/nfldata` `games.csv`.
 * Pressure and time to throw: nflverse participation data (2025 only so far).
+
+* Formations, motion, play action, box and blitz: FTN charting via nflverse.
+* Personnel groupings and coverage by play: nflverse participation, which comes
+  out after the season; until then previews show last season's, labelled.
+  Receivers, tight ends and backs per snap come from this season's snap counts.
+* Kickoff weather: NOAA's National Blend of Models text bulletins, plus ESPN's
+  scoreboard for the sky and games more than three days out.
 
 Output goes to `web/data/<sport>/<season>/`. A season still being played gets
 one file per game (`games/<game_id>.json`). A finished season gets one file per
