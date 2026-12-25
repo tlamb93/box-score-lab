@@ -839,6 +839,10 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
                 logs.setdefault(r["team"], {}).setdefault(pid, {}).setdefault(name, {"games": []})["games"].append(
                     {"game": r["game"], "week": r["week"], "opp": None, "cells": r["cells"]})
     opp_of = tg.set_index(["game_id", "team"])["opp"]
+    by_pid = {name: dict(list(t["df"].sort_values("week").groupby("pid"))) for name, t in V["players"].items()}
+    whole = V["players"]["receiving"]["df"].groupby("team")[["tgt", "air"]].sum()  # each team's season targets and air yards
+    for t in season_tables.values():  # list a traded player under the team they play for now
+        t["df"]["team"] = [index[p]["teams"][-1] if p in index else tm for p, tm in zip(t["df"]["pid"], t["df"]["team"])]
     for team, players in logs.items():
         for pid, tables in players.items():
             for name, tbl in tables.items():
@@ -849,6 +853,18 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
                 if len(srow):
                     r = srow.iloc[0]
                     tbl["season"] = [{"v": r[k]} if k in r else {"v": None} for k, _, _, _ in st["cols"]]
+                    mine = by_pid[name][pid]
+                    line = lambda d: [{"v": v} for v in ps.combine(d, st["cols"])]
+                    if mine["team"].nunique() > 1:  # "season" is with one team, "total" covers all of them
+                        here = mine[mine["team"] == team]
+                        tbl["total"], tbl["season"] = tbl["season"], line(here)
+                        for j, (k, _, _, _) in enumerate(st["cols"]):
+                            if k in ("tgt_share", "air_share"):  # of each team's passes: this team's season, and all games played
+                                tbl["total"][j] = line(mine)[j]
+                                n = k[:3]
+                                tbl["season"][j] = {"v": float(here[n].sum() / whole.at[team, n]) if whole.at[team, n] > 0 else None}
+                    if mine["team"].iloc[-1] == team:
+                        tbl["recent"] = {str(n): line(mine.tail(n)) for n in windows.active([len(mine)])}
         if X["shard"] is None:
             write_json(os.path.join(base, "players", f"{team}.json"), players)
     shards = {}

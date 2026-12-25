@@ -887,7 +887,7 @@ def _players(base, pg, PP, tg, gid_of, box_cols):
     opp_of = tg.set_index(["game_id", "team"])["opp"]
     date_of = dict(zip(tg["game_id"], tg["date"]))
     logs, index, seasonal = {}, {}, []
-    for (pid, team), sub in pg.sort_values(["week", "game_id"]).groupby(["pid", "team"], sort=False):
+    for (pid, team), sub in pg.sort_values(["day", "game_id"]).groupby(["pid", "team"], sort=False):
         info = index.setdefault(pid, {"name": sub["name"].iloc[-1], "pos": sub["pos"].iloc[-1], "teams": []})
         if team not in info["teams"]:
             info["teams"].append(team)
@@ -899,17 +899,19 @@ def _players(base, pg, PP, tg, gid_of, box_cols):
         seasonal.append({"pid": pid, "team": team, "n": n, **{k: vals[k] for k in vals},
                          "fga_tot": tot["fga"], "mp_tot": tot["mp"], "stl": tot["stl"] / n, "usg": sub["usg"].mean()})
     # order teams list by the most recent game
-    last_team = pg.sort_values("week").groupby("pid")["team"].last()
+    last_team = pg.sort_values("day").groupby("pid")["team"].last()
     for pid, info in index.items():
         lt = last_team.get(pid)
         if lt in info["teams"]:
             info["teams"] = [t for t in info["teams"] if t != lt] + [lt]
     # traded players: "season" is with one team, "total" (on the latest team) covers all of them
-    by_pid = pg.groupby("pid")
-    for pid, info in index.items():
-        if len(info["teams"]) > 1:
-            vals, _, _ = _season_row(by_pid.get_group(pid))
-            logs[info["teams"][-1]][pid]["box"]["total"] = [{"v": vals[k]} for k, _, _, _, _ in st.BOX]
+    # "recent" is the player's last 5/10/15 games, whoever they were with
+    line = lambda d: [{"v": v[k]} for v in _season_row(d)[:1] for k, _, _, _, _ in st.BOX]
+    for pid, sub in pg.sort_values(["day", "game_id"]).groupby("pid", sort=False):
+        box = logs[index[pid]["teams"][-1]][pid]["box"]
+        if sub["team"].nunique() > 1:
+            box["total"] = line(sub)
+        box["recent"] = {str(n): line(sub.tail(n)) for n in windows.active([len(sub)])}
     for pid, prof in _profiles(pg).items():
         lt = last_team.get(pid)
         if lt in logs and pid in logs[lt]:

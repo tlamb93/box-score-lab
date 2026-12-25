@@ -28,11 +28,15 @@ SPOT = r"[`]?([A-Za-z&\.']*) ?(\d{1,2})\b"
 END_RE = re.compile(r"to the " + SPOT)
 AIR_RE = re.compile(r"(?:caught at|thrown to|intercepted by #\d+ [^ ]+(?: [A-Z][a-z]*\.?)? at) " + SPOT)
 TGT_RE = re.compile(r" to (#\d+ [A-Z][\w\.'\-]+)")
+WHO = r"(#\d+ [A-Z][\w\.'’\-]+(?:,? (?!PENALTY|1ST)[A-Z][\w\.'’\-]*){0,3})"  # "#7 C.Del Rio-Wilson", "#3 M.Van Buren Jr."
+PASS_RE = re.compile(WHO + r" (?:pass|sacked) ")
+CATCH_RE = re.compile(r" to " + WHO)
+RUN_RE = re.compile(WHO + r" rush ")
 DIR_RE = re.compile(r"\b(short|deep) (left|middle|right)\b")
 PEN_RE = re.compile(r"PENALTY ([A-Za-z&\.']+) (.+?) (\d+) yards? from")
 FUM_RE = re.compile(r"recovered by ([A-Za-z&\.']+)")
 OLD_PEN_RE = re.compile(r"([A-Z][A-Za-z&\.' \-]*?) Penalty, ([^()]*?)(?: \(([^)]*)\))?(?: to the| declined|$| \w)")
-OLD_TGT_RE = re.compile(r"pass incomplete to ([A-Z][^,]*?)(?:,| broken| for |$)")
+OLD_TGT_RE = re.compile(r"pass (?:in)?complete to ([A-Z][^,]*?)(?:,| broken| for |$)")
 
 
 def code_of(abbr):
@@ -80,11 +84,75 @@ def _spot_ytg(game, tok, n, off, dfn, tokmap):
     return np.nan
 
 
-def adapt(raw, sched_ids, codes, season):
-    """raw: cfbfastR pbp for one season. sched_ids: ESPN ids -> (week, type)."""
+TRY_RE = re.compile(r"#\d+ [^#]*?(?:kick|pass|rush) attempt")
+YDS_RE = r"for (?:loss of )?(\d+) yards?( loss)?"
+
+
+def _squad(p):
+    """Every offensive name the feed gives an id: team and name, written both
+    "Carlos Del Rio-Wilson" and "C.Del Rio-Wilson" -> (id, full name).
+    Short names two teammates share are left out."""
+    cols = ["completion", "incompletion", "interception_thrown", "sack_taken", "rush", "reception", "target", "fumble", "touchdown"]
+    d = pd.concat([p[["pos_team", f"{c}_player_id", f"{c}_player"]].set_axis(["t", "id", "nm"], axis=1) for c in cols]).dropna()
+    d = d.groupby(["t", "id"], as_index=False)["nm"].first()
+    first = d["nm"].str.split(" ", n=1)
+    short = d.assign(key=first.str[0].str[0] + "." + first.str[1].fillna(""))
+    d = pd.concat([d.assign(key=d["nm"]), short]).drop_duplicates(["t", "id", "key"])
+    return d[~d.duplicated(["t", "key"], keep=False)].set_index(["t", "key"])
+
+
+def _named(squad, team, name):
+    hit = squad.reindex(pd.MultiIndex.from_arrays([team, name]))
+    return hit["id"].to_numpy(), hit["nm"].to_numpy()
+
+
+def _rulings(p):
+    """Undo results the feed credits but the officials took away.
+
+    After a replay reversal the text gives the final call and then "(Original
+    Play: ...)", and a score lost to a flag reads "TOUCHDOWN nullified by
+    penalty", but the feed's touchdown flag, completion and EPA can still be
+    the original play's. (Plays wiped out entirely are typed "Penalty" and
+    were never counted. The yards the feed gives a nullified touchdown are the
+    official ones, up to the spot of the foul.)"""
+    txt = p["play_text"].fillna("")
+    review = txt.str.contains("(Original Play", regex=False)
+    final = txt.str.split("(Original Play", regex=False).str[0].str.strip()
+    play = final.map(lambda t: TRY_RE.split(t)[0])  # without the extra-point try
+    scrim = (p["rush"] == 1) | (p["pass"] == 1)
+    p["play_text"] = final.where(review, p["play_text"])
+    # wiped-out plays aren't counted as a run or a pass, but some keep the interception, sack or fumble
+    wiped = ~scrim & play.str.contains("NO PLAY")
+    p.loc[wiped, ["int", "sack", "fumble_vec"]] = 0
+    nullified = play.str.contains("TOUCHDOWN nullified")
+    lost_td = scrim & ((p["pass_td"] == 1) | (p["rush_td"] == 1)) & (nullified | (review & ~play.str.contains("TOUCHDOWN")))
+    p.loc[lost_td, ["pass_td", "rush_td"]] = 0
+    inc = scrim & review & play.str.contains("pass incomplete")
+    p.loc[inc & (p["completion"] == 1), "completion"] = 0
+    p.loc[inc, "yards_gained"] = 0
+    p.loc[scrim & review & ~play.str.contains("fumble", case=False), "fumble_vec"] = 0
+    # the final call's yards, where the text is plain about them
+    plain = scrim & review & ~inc & ~play.str.contains("intercepted|sacked|fumble|PENALTY|TOUCHDOWN", case=False)
+    y = play.where(plain).str.extract(YDS_RE)
+    yards = pd.to_numeric(y[0]) * np.where(y[1].notna(), -1, 1)
+    p["yards_gained"] = yards.where(yards.notna(), p["yards_gained"])
+    # the feed's EPA for a lost touchdown still has the seven points: use the next snap's value
+    real = ~p["play_type"].fillna("").str.contains("Timeout|End|Kickoff") & p["ep_before"].notna()
+    half = [p["game_id"], p["period"].clip(upper=5).map({1: 1, 2: 1, 3: 2, 4: 2, 5: 3})]
+    nxt = p["ep_before"].where(real).groupby(half).bfill().groupby(half).shift(-1)
+    team = p["pos_team"].where(real).groupby(half).bfill().groupby(half).shift(-1)
+    value = np.where(team == p["pos_team"], nxt, -nxt)
+    p["lost_td"] = lost_td
+    p.loc[lost_td, "EPA"] = (pd.Series(value, index=p.index).fillna(0) - p["ep_before"])[lost_td]
+    return p
+
+
+def adapt(raw, sched_ids, codes, season, finals):
+    """raw: cfbfastR pbp for one season. sched_ids: ESPN ids -> (week, type).
+    finals: ESPN ids -> (home, away) final score."""
     p = raw[raw["game_id"].isin(sched_ids)].copy()
     p = p[p["pos_team"].notna()]
-    p = _sort(p)
+    p = _rulings(_sort(p))
     tokmap = _token_map(p)
     # Early in 2025 the feed used a plainer text with no spots, jersey
     # numbers or formation; those games get no air yards or shotgun flag.
@@ -153,9 +221,15 @@ def adapt(raw, sched_ids, codes, season):
     out["vegas_home_wpa"] = p["home_wp_after"] - p["home_wp_before"]
 
     # running score (the feed's score can dip for a play when plays are out
-    # of order; the running maximum ignores those dips)
-    hs = pd.Series(np.where(ph, p["pos_team_score"], p["def_pos_team_score"]), index=p.index).groupby(p["game_id"]).cummax()
-    as_ = pd.Series(np.where(ph, p["def_pos_team_score"], p["pos_team_score"]), index=p.index).groupby(p["game_id"]).cummax()
+    # of order; the running maximum ignores those dips). Points for a score
+    # that was taken away, or beyond the final score, never counted.
+    def running(ours, theirs, side):
+        v = pd.Series(np.where(ph, p[ours], p[theirs]), index=p.index).astype(float)
+        most = p["game_id"].map({g: s[side] for g, s in finals.items()})
+        g = v.mask(p["lost_td"] | (v > most)).groupby(p["game_id"])
+        return g.cummax().groupby(p["game_id"]).ffill().fillna(0)
+    hs = running("pos_team_score", "def_pos_team_score", 0)
+    as_ = running("def_pos_team_score", "pos_team_score", 1)
     out["total_home_score"] = hs
     out["total_away_score"] = as_
     prev_h = hs.groupby(p["game_id"]).shift(1).fillna(0)
@@ -224,9 +298,32 @@ def adapt(raw, sched_ids, codes, season):
         p["interception_thrown_player"]).fillna(p["sack_taken_player"]).where(passf == 1)
     out["rusher_player_id"] = p["rush_player_id"].where(rushf == 1)
     out["rusher_player_name"] = p["rush_player"].where(rushf == 1)
+    squad = _squad(p)
+    # plays the feed credits to nobody: match "#N Name rush" (or "pass") to that team's other plays
+    for who, rx, flag in (("rusher", RUN_RE, rushf), ("passer", PASS_RE, passf)):
+        pid, nm = f"{who}_player_id", f"{who}_player_name"
+        name = p["play_text"].fillna("").str.extract(rx)[0]
+        known = out[pid].notna() & name.notna()
+        lut = pd.DataFrame({"t": p["pos_team"], "tok": name, "id": out[pid], "nm": out[nm]})[known]
+        lut = lut.groupby(["t", "tok"]).agg(id=("id", lambda s: s.mode().iloc[0]), nm=("nm", "first"))
+        need = out[pid].isna() & name.notna() & (flag == 1)
+        key = pd.MultiIndex.from_arrays([p.loc[need, "pos_team"], name[need]])
+        out.loc[need, pid] = lut["id"].reindex(key).to_numpy()
+        out.loc[need, nm] = lut["nm"].reindex(key).to_numpy()
+        need = out[pid].isna() & name.notna() & (flag == 1)  # never credited: the team's one player of that name
+        out.loc[need, pid], out.loc[need, nm] = _named(squad, p.loc[need, "pos_team"], name[need].str.split(" ", n=1).str[1])
+    # interceptions run back for a touchdown often name only the returner: credit
+    # the passer when the team's passes before and after it have the same one
+    lost = out["passer_player_id"].isna() & (intc == 1) & (passf == 1)
+    team_game = [p["game_id"], p["pos_team"]]
+    for c in ("passer_player_id", "passer_player_name"):
+        g = out[c].groupby(team_game)
+        before, after = g.ffill(), g.bfill()
+        out[c] = out[c].mask(lost, before.where((before == after) | after.isna(), after.where(before.isna())))
     out["passer_id"] = out["passer_player_id"]
     out["rusher_id"] = out["rusher_player_id"]
     out["td_player_id"] = p["touchdown_player_id"]
+    # (a catch overturned on replay has its receiver only in the text, matched below)
     rec_id = p["reception_player_id"].fillna(p["target_player_id"])
     rec_nm = p["reception_player"].fillna(p["target_player"])
     # incompletions: match "to #N Name" to that team's catches
@@ -238,15 +335,11 @@ def adapt(raw, sched_ids, codes, season):
     key = pd.MultiIndex.from_arrays([p.loc[need, "pos_team"], tok[need]])
     rec_id[need] = lut["id"].reindex(key).to_numpy()
     rec_nm[need] = lut["nm"].reindex(key).to_numpy()
-    # plain text: "pass incomplete to Full Name", matched on the team's catches
-    otok = txt.str.extract(OLD_TGT_RE)[0].str.strip()
-    need = rec_id.isna() & otok.notna() & (passf == 1) & (sack == 0) & ~rich
-    if need.any():
-        lut2 = pd.DataFrame({"t": p["pos_team"], "nm": p["reception_player"], "id": p["reception_player_id"]}).dropna()
-        lut2 = lut2.drop_duplicates(["t", "nm"]).set_index(["t", "nm"])["id"]
-        key = pd.MultiIndex.from_arrays([p.loc[need, "pos_team"], otok[need]])
-        rec_id[need] = lut2.reindex(key).to_numpy()
-        rec_nm[need] = np.where(pd.notna(rec_id[need]), otok[need], None)
+    catch = txt.str.extract(CATCH_RE)[0].str.split(" ", n=1).str[1]
+    # (older plain text: "pass complete to Full Name for ...")
+    catch = catch.fillna(txt.str.extract(OLD_TGT_RE)[0].str.strip())
+    need = rec_id.isna() & catch.notna() & (passf == 1) & (sack == 0)
+    rec_id[need], rec_nm[need] = _named(squad, p.loc[need, "pos_team"], catch[need])
     out["receiver_player_id"] = rec_id.where((passf == 1) & (sack == 0))
     out["receiver_player_name"] = rec_nm.where((passf == 1) & (sack == 0))
     comp = out["complete_pass"] == 1

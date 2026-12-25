@@ -45,7 +45,7 @@ select{font:14.5px var(--sans);padding:7px 11px;min-height:39.5px;border-radius:
 a.game:hover{border-color:var(--mute)}
 .game .row{display:flex;align-items:center;gap:9px;padding:4.5px 0}
 .game .nm{flex:1;font-weight:500}
-.game .sc{font:700 20px/1 var(--sans);min-width:2ch;text-align:end}
+.game .sc{display:block;margin:0;font:700 20px/1 var(--sans);min-width:2ch;text-align:end}
 .game .lose{color:var(--mute)}
 .game .lose .sc{font-weight:500}
 .game .meta{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mute);border-top:1px solid var(--line);margin-top:7px;padding-top:7px}
@@ -118,7 +118,15 @@ td.ind{padding-inline-start:21.5px;color:var(--mute);font-size:13.5px}
 .lost p{margin:0 0 14px}
 .ways{display:flex;flex-wrap:wrap;gap:8px}
 .ways a{text-decoration:none;display:inline-flex;align-items:center}
-.game .bowl{font-size:11.5px;font-weight:600;color:var(--mute);margin-bottom:3px}
+.game .ctop{display:flex;justify-content:space-between;align-items:flex-end;gap:8px;margin-bottom:3px;font-size:11.5px;font-weight:600;color:var(--mute)}
+.game .ctop .bowl{flex:1;min-width:0;overflow-wrap:anywhere}
+.game .pjl{flex:none;margin-inline-start:auto;font-size:10.5px;font-style:italic}
+.badge.dk{color:#14181f}
+.pickmsg{margin-top:8px;color:#ffd28a}
+.pickmsg:empty{display:none}
+.wpbar .both{justify-content:space-between;padding-inline:9px}
+.wpbar .both .l{order:0}.wpbar .both .r{order:1}
+.pt:not(.bd) thead th:focus-visible{outline-offset:-2px}
 .loading{padding:36px 0;color:var(--mute)}
 @media(max-width:600px){
   .bd th.lbl,.bd td.lbl{min-width:93.5px;white-space:normal}

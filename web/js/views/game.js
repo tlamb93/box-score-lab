@@ -99,7 +99,10 @@ export async function game(ctx, id) {
     luck = `<section class="card" id="luck"><h2>Luck Meter</h2>
       <div class="csum">${g.teams.map((t, k) => `<span class="ci">${badge(t, T, 'sm')} <span class="dim">expected</span> <b>${L.expected[k].toFixed(1)}</b> <span class="dim">actual</span> <b>${g.score[k]}</b></span>`).join('')}${win != null ? `<br><span class="dim">${esc(nm(g.teams[win]))} win ${Math.round(wp * 100)}% of games played like this</span>` : ''}</div>
       <div class="lk">${g.teams.map((t, k) => `<div class="lkt">${badge(t, T)}<div><span class="dim">Expected</span><b>${L.expected[k].toFixed(1)}</b></div><div><span class="dim">Actual</span><b>${g.score[k]}</b></div><div><span class="dim">Diff</span><b class="${g.score[k] - L.expected[k] >= 0 ? 'ok' : 'no'}">${fmt(g.score[k] - L.expected[k], 'signed1')}</b></div></div>`).join('')}</div>
-      <div class="wpbar" role="img" aria-label="Post-game win expectancy"><span style="width:${(L.win_prob[0] * 100).toFixed(1)}%;background:${esc(T[a]?.color)}">${a} ${Math.round(L.win_prob[0] * 100)}%</span><span style="width:${(L.win_prob[1] * 100).toFixed(1)}%;background:${esc(T[h]?.color)}">${h} ${Math.round(L.win_prob[1] * 100)}%</span></div>
+      <div class="wpbar" role="img" aria-label="Post-game win expectancy: ${esc(a)} ${Math.round(L.win_prob[0] * 100)}%, ${esc(h)} ${Math.round(L.win_prob[1] * 100)}%">${[a, h].map((t, k) => { const p = 100 * L.win_prob[k], o = 100 - p;
+        // too thin for its own label: the bigger side carries both
+        const lbl = p < 25 ? '' : o < 25 ? `<span class="${k ? 'r' : 'l'}">${esc(t)} ${Math.round(p)}%</span><span class="${k ? 'l' : 'r'}">${esc(k ? a : h)} ${Math.round(o)}%</span>` : `${esc(t)} ${Math.round(p)}%`;
+        return `<span class="${o < 25 ? 'both' : ''}" style="width:${p.toFixed(1)}%;background:${esc(T[t]?.color)}">${lbl}</span>`; }).join('')}</div>
       <p class="lede ws">${verdict}</p>${win == null ? '' : statChips([{ l: 'Expected wins, games like this', v: wp, f: 'pct', p: Math.round(wp * 100) }], T, spool)}
       <ul class="lf">${facts}</ul>
       <p class="note">${esc(S.luckNote)}</p></section>`;

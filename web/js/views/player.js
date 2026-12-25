@@ -1,6 +1,6 @@
 import { esc, chip, fmt, ord } from '../format.js';
 import { pbars } from '../collapse.js';
-import { get, teamLogs, seasonLine, NotFound, badge, H, crumbs, toolbar, bindToolbar, teamName, seasonName, meta, liveChart, drawRadar } from '../ui.js';
+import { get, teamLogs, seasonLine, NotFound, badge, H, crumbs, toolbar, bindToolbar, teamName, seasonName, meta, liveChart, drawRadar, state, winSeg, bindWin } from '../ui.js';
 
 export async function player(ctx, season, pid) {
   const { sport, app, S } = ctx;
@@ -12,17 +12,23 @@ export async function player(ctx, season, pid) {
   document.title = `${p.name} ${season} · Box Score Lab`;
   const team = p.teams[p.teams.length - 1];
 
+  const secs = S.playerSections;
+  const most = Math.max(0, ...secs.map(({ key }) => logs.reduce((n, l) => n + (l[pid]?.[key]?.games.length || 0), 0)));
+  const win = state.win && most > state.win ? state.win : 0;
   const table = ({ key, title }) => {
     const parts = logs.map((l, i) => ({ team: p.teams[i], d: l[pid]?.[key] })).filter(x => x.d);
     if (!parts.length) return '';
     const cols = pl.columns[key];
     const scols = pl.season_columns?.[key] || cols;
     const games = parts.flatMap(x => x.d.games.map(g => ({ ...g, team: x.team }))).sort((a, b) => a.week - b.week || String(a.date).localeCompare(String(b.date)));
-    const season_ = seasonLine(parts.map(x => x.d));
-    return `<section class="card" id="${key}"><h2>${esc(title)}</h2>
+    const cut = win && games.length > win ? win : 0;
+    const shown = cut ? games.slice(-cut) : games;
+    const line = cut ? parts.map(x => x.d.recent?.[cut]).find(Boolean) : seasonLine(parts.map(x => x.d));
+    const sides = new Set(shown.map(g => g.team)).size;
+    return `<section class="card" id="${key}"><h2>${esc(title)}${cut ? ` <span class="wtag">Last ${cut}</span>` : ''}</h2>
       <div class="scroll"><table class="pt"><thead><tr><th class="lbl">Game</th>${cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead><tbody>
-      ${games.map(g => `<tr><td class="lbl"><a class="who" href="${H.game(sport, g.game)}"><span class="dim wk">${esc(S.gameLabel(g))}</span>${badge(g.opp, T, 'sm')}${esc(g.opp || '')}</a></td>${g.cells.map((c, i) => `<td>${chip(c, cols[i].fmt, meta(cols[i].label, `qualifying player-games through ${S.daily ? S.gameLabel(g) : 'Week ' + g.week}`, { med: null }))}</td>`).join('')}</tr>`).join('')}
-      ${season_ ? `<tr class="tot"><td class="lbl">${esc(S.seasonRow || 'Season')}${parts.length > 1 ? ` <span class="dim">(${parts.length} teams)</span>` : ''}</td>${season_.map((c, i) => `<td>${chip(c, scols[i].fmt)}</td>`).join('')}</tr>` : ''}
+      ${shown.map(g => `<tr><td class="lbl"><a class="who" href="${H.game(sport, g.game)}"><span class="dim wk">${esc(S.gameLabel(g))}</span>${badge(g.opp, T, 'sm')}${esc(g.opp || '')}</a></td>${g.cells.map((c, i) => `<td>${chip(c, cols[i].fmt, meta(cols[i].label, `qualifying player-games through ${S.daily ? S.gameLabel(g) : 'Week ' + g.week}`, { med: null }))}</td>`).join('')}</tr>`).join('')}
+      ${line ? `<tr class="tot"><td class="lbl">${esc(cut ? `Last ${cut}` : S.seasonRow || 'Season')}${sides > 1 ? ` <span class="dim">(${sides} teams)</span>` : ''}</td>${line.map((c, i) => `<td>${chip(c, scols[i].fmt)}</td>`).join('')}</tr>` : ''}
       </tbody></table></div></section>`;
   };
 
@@ -35,9 +41,11 @@ export async function player(ctx, season, pid) {
   </section>
   ${toolbar(`Each game shaded against every qualifying player-game that season up to that ${S.daily ? 'day' : 'week'}`, false)}
   ${prof ? profile(prof, S) : ''}
-  <div id="body">${S.playerSections.map(table).join('')}
+  <div class="winbar">${winSeg()}${state.win ? `<p class="dim small">${win ? `The game log and its bottom row cover the last ${win} games${prof ? '. The profile above is the full season' : ''}.` : `${esc(p.name)} has played ${most} game${most === 1 ? '' : 's'}, so last ${state.win} is the full season.`}</p>` : ''}</div>
+  <div id="body">${secs.map(table).join('')}
   <p class="note">${esc(S.playerLogNote || 'Shading needs 10 attempts, 5 rushes or 3 targets in the game. Season totals are not shaded.')}</p></div>`;
   bindToolbar(() => player(ctx, season, pid));
+  bindWin(() => player(ctx, season, pid));
   if (prof) liveChart(document.getElementById('skw'), (el, w) => drawRadar(el, Math.min(w, 460), {
     axes: prof.wheel.map(x => x.name), groups: prof.groups,
     series: [{ name: p.name, color, values: prof.wheel.map(x => x.p) }],

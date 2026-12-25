@@ -92,6 +92,7 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
   const fav = P.wp_h >= 0.5 ? h : a, dog = fav === h ? a : h;
   const pf = Math.max(P.wp_h, 1 - P.wp_h);
   const by = Math.abs(P.margin);
+  const byTxt = by < 0.05 ? 'Toss-up' : `${nm(P.margin >= 0 ? h : a)} by ${by.toFixed(1)}`;
   const unit = S.unit || 'points';
   const tm = P.teams;
   const ord = n => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
@@ -175,7 +176,7 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
     const lfav = g.spread > 0 ? h : a, ls = Math.abs(g.spread);
     const diff = P.margin - g.spread; // + = model likes home more than the market
     const agree = Math.abs(diff) < 1.5 ? 'The model and the market agree.' : `The model likes ${nm(diff > 0 ? h : a)} ${Math.abs(diff).toFixed(1)} ${unit} more than the market.`;
-    return `<p class="note">Betting line: ${ls === 0 ? 'pick’em' : `${esc(lfav)} −${ls}`}${g.total != null ? `, total ${g.total}` : ''}. Model: ${esc(fav)} −${by.toFixed(1)}, total ${P.total.toFixed(1)}. ${agree}</p>`;
+    return `<p class="note">Betting line: ${ls === 0 ? 'pick’em' : `${esc(lfav)} −${ls}`}${g.total != null ? `, total ${g.total}` : ''}. Model: ${by < 0.05 ? 'pick’em' : `${esc(P.margin >= 0 ? h : a)} −${by.toFixed(1)}`}, total ${P.total.toFixed(1)}. ${agree}</p>`;
   })() : '';
 
   // who's out / lineup changes
@@ -192,14 +193,14 @@ function predictCard(P, M, { a, h, T, S, g, row }) {
       : "College has no injury report: this tracks quarterback changes, assuming last game's starter starts again."}
       Points are what the player's absence (or return) costs (−) or adds (+) to the team's margin versus its usual lineup${AV ? `, using a weight fit to this season's results (it cut the average miss from ${AV.mae_before} to ${AV.mae_after} points)` : ''}.</p>` : '';
 
-  const spanTxt = m => m >= 0 ? `${esc(nm(h))} by ${Math.round(m)}` : `${esc(nm(a))} by ${Math.round(-m)}`;
+  const spanTxt = m => Math.round(m) === 0 ? 'an even score' : m >= 0 ? `${esc(nm(h))} by ${Math.round(m)}` : `${esc(nm(a))} by ${Math.round(-m)}`;
   const wA = 100 * (1 - P.wp_h);
   return `<section class="card pred" id="prediction"><h2>Prediction</h2>
-    <div class="csum"><b>${esc(nm(fav))} by ${by.toFixed(1)}</b> <span class="dim">· win ${pctTxt(pf)} · total ${P.total.toFixed(1)}</span>
+    <div class="csum"><b>${esc(byTxt)}</b> <span class="dim">· win ${pctTxt(pf)} · total ${P.total.toFixed(1)}</span>
       <span class="mmeter" aria-hidden="true"><i style="flex:${wA};background:${esc(ca)}"></i><i style="flex:${100 - wA};background:${esc(ch)}"></i></span></div>
     <div class="pscore">
       <div>${badge(a, T)}<span class="pn">${esc(nm(a))}</span><span class="pv">${pa.toFixed(dec)}</span><span class="rng">${P.range.a[0]}–${P.range.a[1]}</span></div>
-      <div class="pmid"><b>${esc(nm(fav))} by ${by.toFixed(1)}</b><span>total ${P.total.toFixed(1)}</span></div>
+      <div class="pmid"><b>${esc(byTxt)}</b><span>total ${P.total.toFixed(1)}</span></div>
       <div>${badge(h, T)}<span class="pn">${esc(nm(h))}</span><span class="pv">${ph.toFixed(dec)}</span><span class="rng">${P.range.h[0]}–${P.range.h[1]}</span></div>
     </div>
     <div class="meter" role="img" aria-label="Win chance: ${esc(nm(a))} ${Math.round(wA)}%, ${esc(nm(h))} ${Math.round(100 - wA)}%">

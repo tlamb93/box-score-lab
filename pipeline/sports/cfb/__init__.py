@@ -134,7 +134,9 @@ def _frame(season, info, sched, cache_dir, refresh, current):
     raw = raw.copy()
     raw["game_id"] = raw["game_id"].astype(int)
     ids = {g: (w, t) for g, w, t in zip(sched["game_id"], sched["wk"], sched["type"])}
-    return adapt.adapt(raw, ids, adapt.team_codes(info), season)
+    fin = sched[sched["status"] == "STATUS_FINAL"].dropna(subset=["home_score", "away_score"])
+    finals = {g: (h, v) for g, h, v in zip(fin["game_id"], fin["home_score"], fin["away_score"])}
+    return adapt.adapt(raw, ids, adapt.team_codes(info), season, finals)
 
 
 def _save(df, path):
@@ -226,7 +228,7 @@ def _shard_name(conf):
 
 def build(season, out_dir, cache_dir, refresh=False):
     import shutil
-    current = season >= datetime.now().year
+    current = season >= (datetime.now() - pd.Timedelta(days=212)).year  # a season runs into January
     info = _info(season, cache_dir, refresh)
     codes = adapt.team_codes(info)
     sched, last_reg = _schedule(season, info, cache_dir, refresh, current)

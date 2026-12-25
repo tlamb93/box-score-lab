@@ -63,7 +63,12 @@ export async function board(ctx, season, week) {
   };
   if (conf_) { conf_.onchange = filter; filter(); }
   bindLeaders(app);
-  document.getElementById('season').onchange = e => { location.hash = `${sport}-${e.target.value}`; };
+  // another season: the same week there (bowls by name, since the number moves), if it has one
+  document.getElementById('season').onchange = async e => {
+    const y = +e.target.value, ws = (await get(`data/${sport}/${y}/index.json`).catch(() => null))?.weeks || [];
+    const to = ws.find(w => w.label === wk.label) || ws.find(w => w.week === wk.week);
+    location.hash = H.board(sport, y, to?.week).slice(1);
+  };
   centerChip(app.querySelector('.weeks [aria-current]'));
 }
 
@@ -119,7 +124,14 @@ function dayBoard(ctx, season, idx, date) {
   <section class="ggrp"><div class="games">${games.map(g => card(sport, g, idx.teams)).join('')}</div></section>
   ${day.leaders ? leaders(sport, season, day, idx.teams, `${day.short} Leaders`).replace('class="wl"', 'class="wl wide"') : finals ? '' : '<p class="note wl">Leaders appear here once games go final.</p>'}`;
   bindLeaders(app);
-  document.getElementById('season').onchange = e => { location.hash = `${sport}-${e.target.value}`; };
+  // another season: the same calendar day there, or the nearest one with games
+  document.getElementById('season').onchange = async e => {
+    const y = +e.target.value, ds = (await get(`data/${sport}/${y}/index.json`).catch(() => null))?.days || [];
+    const want = +new Date(`${+day.date.slice(0, 4) + y - season}${day.date.slice(4)}T12:00:00`);
+    const gap = d => Math.abs(new Date(d.date + 'T12:00:00') - want);
+    const to = ds.reduce((m, d) => !m || gap(d) < gap(m) ? d : m, null);
+    location.hash = H.board(sport, y, to?.date).slice(1);
+  };
   document.getElementById('dpick').onchange = e => {
     const v = e.target.value;
     // nearest day with games on or after the pick (else the last one)
@@ -171,7 +183,7 @@ function lean(g) {
   const sg = x => x === 0 ? 'PK' : (x > 0 ? '+' : '−') + Math.abs(x);
   const lineTxt = g.spread === 0 ? 'Pick’em' : g.spread > 0 ? `${g.home} ${sg(hl)}` : `${g.away} ${sg(al)}`;
   const pick = Math.abs(edge) < 1.5 ? null : edge > 0 ? `${g.home} ${sg(hl)}` : `${g.away} ${sg(al)}`;
-  const model = P.h >= P.a ? `${g.home} by ${(P.h - P.a).toFixed(1)}` : `${g.away} by ${(P.a - P.h).toFixed(1)}`;
+  const model = Math.abs(P.h - P.a) < 0.05 ? 'toss-up' : P.h >= P.a ? `${g.home} by ${(P.h - P.a).toFixed(1)}` : `${g.away} by ${(P.a - P.h).toFixed(1)}`;
   return `<div class="ln" title="Line ${esc(lineTxt)}; model ${esc(model)}"><span>Line ${esc(lineTxt)}</span>${pick ? `<span class="lean">Model leans ${esc(pick)}</span>` : '<span class="lean even">Model agrees</span>'}</div>`;
 }
 
@@ -185,7 +197,8 @@ export function card(sport, g, teams, ranks = {}) {
   const href = g.stats ? H.game(sport, g.id) : g.preview ? H.preview(sport, g.id) : null;
   const more = g.stats ? 'Box score ›' : g.preview ? 'Preview ›' : '';
   const bowl = g.bowl ? `<div class="bowl">${esc(g.bowl.replace('College Football Playoff', 'CFP'))}</div>` : '';
-  const body = `${bowl}${row(g.away, g.away_score, g.home_score)}${row(g.home, g.home_score, g.away_score)}${bar}${lean(g)}
+  const top = bowl || P ? `<div class="ctop">${bowl}${P ? '<span class="pjl">Projected</span>' : ''}</div>` : '';
+  const body = `${top}${row(g.away, g.away_score, g.home_score)}${row(g.home, g.home_score, g.away_score)}${bar}${lean(g)}
     <div class="meta"><span class="${fin ? 'fin' : ''}">${esc(statusText(g))}</span><span>${more}</span></div>`;
   const cls = `game ${sport}${P ? ' sched' : ''}`;
   return href ? `<a class="${cls}" href="${href}" data-g="${esc(g.id)}">${body}</a>` : `<div class="${cls}" data-g="${esc(g.id)}">${body}</div>`;
