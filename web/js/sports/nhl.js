@@ -7,6 +7,7 @@ export default {
   neutral: false,
   unit: 'goals',
   unitDec: 1,
+  projDec: 2,
   homeWord: 'home ice',
   swingWord: 'goals',
   upsetNeed: 'a hot goalie',

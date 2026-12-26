@@ -1,4 +1,5 @@
 import { esc, fmt, updatedText, shortName } from '../format.js';
+import { SPORTS } from '../sports/index.js';
 import { get, NotFound, badge, H, seasonOpts, seasonName, staleBanner } from '../ui.js';
 
 export async function board(ctx, season, week) {
@@ -192,7 +193,7 @@ export function card(sport, g, teams, ranks = {}) {
   const P = !fin && g.proj;
   const wp = t => P ? (t === g.home ? P.wp_h : 1 - P.wp_h) : null;
   const nm = t => `<span class="nm">${ranks[t] ? `<span class="trk">${ranks[t]}</span>` : ''}<span class="ct">${esc(teams[t]?.city ?? (t === 'TBD' ? 'To be decided' : t))}</span> <span class="tn">${esc(teams[t]?.name ?? '')}</span></span>`;
-  const row = (t, s, o) => `<div class="row ${fin && s < o ? 'lose' : fin && s > o ? 'win' : ''}">${badge(t, teams)}${nm(t)}${P ? `<span class="wpc ${wp(t) >= 0.5 ? 'fav' : ''}">${Math.round(100 * wp(t))}%</span><span class="sc proj" title="Projected score">${Math.round(t === g.home ? P.h : P.a)}</span>` : `<span class="sc">${s ?? ''}</span>`}</div>`;
+  const row = (t, s, o) => `<div class="row ${fin && s < o ? 'lose' : fin && s > o ? 'win' : ''}">${badge(t, teams)}${nm(t)}${P ? `<span class="wpc ${wp(t) >= 0.5 ? 'fav' : ''}">${Math.round(100 * wp(t))}%</span><span class="sc proj" title="Projected score">${(t === g.home ? P.h : P.a).toFixed(SPORTS[sport].projDec || 0)}</span>` : `<span class="sc">${s ?? ''}</span>`}</div>`;
   const bar = P ? `<div class="wpb" role="img" aria-label="Win chance: ${esc(g.away)} ${Math.round(100 * wp(g.away))}%, ${esc(g.home)} ${Math.round(100 * wp(g.home))}%"><i style="width:${(100 * wp(g.away)).toFixed(1)}%;background:${esc(teams[g.away]?.color || '#888')}"></i><i style="background:${esc(teams[g.home]?.color || '#444')}"></i></div>` : '';
   const href = g.stats ? H.game(sport, g.id) : g.preview ? H.preview(sport, g.id) : null;
   const more = g.stats ? 'Box score ›' : g.preview ? 'Preview ›' : '';
