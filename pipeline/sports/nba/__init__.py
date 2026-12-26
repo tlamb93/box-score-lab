@@ -1,5 +1,6 @@
 """NBA: scores, four factors, team and player box scores from ESPN data
 (sportsdataverse), with win probability from play-by-play."""
+import gzip
 import json
 import math
 import os
@@ -41,6 +42,32 @@ def _load(kind, season, cache_dir, refresh, current):
                 raise
             print("  using cached copy:", e)
     return pd.read_parquet(path)
+
+
+SCORE_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={d}"
+
+
+def _live_finals(waiting):
+    """Final scores from ESPN's scoreboard for games that have tipped off but
+    aren't in the box score files yet (those come out once a day):
+    {game id: (away score, home score, overtime)}. Offline -> {}."""
+    out = {}
+    # only the last few days: an older game without a box score won't get one
+    for d in sorted(waiting)[-3:]:
+        try:
+            req = urllib.request.Request(SCORE_URL.format(d=d.replace("-", "")), headers={"User-Agent": "box-score-lab"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                data = r.read()
+            if data[:2] == b"\x1f\x8b":  # sometimes gzipped without being asked
+                data = gzip.decompress(data)
+            for e in json.loads(data).get("events", []):
+                c = e["competitions"][0]
+                if e["id"] in waiting[d] and e["status"]["type"]["name"] == "STATUS_FINAL":
+                    side = {x["homeAway"]: int(x["score"]) for x in c["competitors"]}
+                    out[e["id"]] = (side["away"], side["home"], e["status"].get("period", 4) > 4)
+        except Exception as e:
+            print("no NBA scores from ESPN for", d, "-", e)
+    return out
 
 
 def _et(iso):
@@ -248,11 +275,18 @@ def build(season, out_dir, cache_dir, refresh=False):
     # schedule / index
     now = pd.Timestamp.now(tz="America/New_York")
     horizon = now + pd.Timedelta(days=9)
+    waiting = {}
+    for g, s in sched_by.iterrows():
+        if g not in played and now - pd.Timedelta(days=4) < s["et"] < now:
+            waiting.setdefault(s["et"].strftime("%Y-%m-%d"), set()).add(g)
+    live = _live_finals(waiting) if waiting else {}
     days = {}
     for g, s in sched_by.iterrows():
-        final = g in played
+        final = g in played or g in live
         sc = {}
-        if final:
+        if g in live:
+            sc = {"away_score": live[g][0], "home_score": live[g][1]}
+        elif final:
             i0, i1 = row_of[(g, s["away_abbreviation"])], row_of[(g, s["home_abbreviation"])]
             sc = {"away_score": int(tg.at[i0, "pts"]), "home_score": int(tg.at[i1, "pts"])}
         et = s["et"]
@@ -260,8 +294,8 @@ def build(season, out_dir, cache_dir, refresh=False):
             "id": gid_of[g], "date": et.strftime("%Y-%m-%d"), "time": et.strftime("%H:%M"), "iso": et.isoformat(),
             "away": s["away_abbreviation"], "home": s["home_abbreviation"],
             "away_score": sc.get("away_score"), "home_score": sc.get("home_score"),
-            "ot": bool(final and minutes.get(g, 48) > 48), "status": "final" if final else "scheduled",
-            "stats": final, "preview": (not final) and et <= horizon and et >= now - pd.Timedelta(hours=6),
+            "ot": live[g][2] if g in live else bool(final and minutes.get(g, 48) > 48), "status": "final" if final else "scheduled",
+            "stats": g in played, "preview": (not final) and et <= horizon and et >= now - pd.Timedelta(hours=6),
             "spread": None, "total": None,
             "venue": None if pd.isna(s.get("venue_full_name")) else s["venue_full_name"],
         })
@@ -320,7 +354,7 @@ def build(season, out_dir, cache_dir, refresh=False):
     write_json(os.path.join(base, "previews.json"), pv)
 
     _players(base, pg, PP, tg, gid_of, box_cols)
-    print(f"nba {season}: {len(sched)} games, {len(played)} with stats")
+    print(f"nba {season}: {len(sched)} games, {len(played)} with stats, {len(live)} more final")
 
 
 PRED_LAM, PRED_FADE, PRED_HALF = 8, 0.6, 60  # half-life in days: recent games count more
