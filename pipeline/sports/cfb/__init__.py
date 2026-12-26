@@ -16,6 +16,8 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
+import races
+import top_games
 from common import write_json
 from ..nfl import fourth, luck, profile, rye, team_stats as ts
 from .. import nfl
@@ -116,6 +118,8 @@ def _schedule(season, info, cache_dir, refresh, current):
     s = _load("sched", season, cache_dir, refresh, current)
     if current:
         s = _add_postseason(s, season, cache_dir)
+    elif (p := _postseason(season, cache_dir)) is not None:  # a finished season only needs its bowl names
+        s = s.assign(bowl=s["game_id"].astype(int).map(p.set_index("game_id")["bowl"]).to_numpy())
     fbs = set(info.loc[info["classification"] == "fbs", "team_id"])
     # playoff games whose teams aren't known yet have negative ids at ESPN
     s = s[s["home_id"].isin(fbs) | s["away_id"].isin(fbs) | ((s["home_id"] < 0) & (s["away_id"] < 0))].copy()
@@ -319,7 +323,7 @@ def build(season, out_dir, cache_dir, refresh=False):
     pp = os.path.join(cache_dir, "cfb", f"adapted_{season - 1}.parquet")
     pp = pd.read_parquet(pp, columns=["game_id", "week", "posteam", "passer_player_id", "passer_player_name", "pass", "epa"]) if os.path.exists(pp) else None
     avail = av_.football_avail(f, S, nfl.PRED["cfb"]["half"], prev_pbp=pp, shrink=100)
-    preds, rec = nfl.football_predictions(S, "cfb", season, cache_dir, group=lambda t: t if t in fbs_set else "FCS", rank_pool=fbs_set,
+    preds, rec, fit = nfl.football_predictions(S, "cfb", season, cache_dir, group=lambda t: t if t in fbs_set else "FCS", rank_pool=fbs_set,
                                           avail=avail)
     preds = {k: v for k, v in preds.items() if v["teams"]["h"]["rank_net"] or v["teams"]["a"]["rank_net"]}
     nfl.predict.attach(os.path.join(base, "previews.json"), preds, rec, write_json)
@@ -338,14 +342,51 @@ def build(season, out_dir, cache_dir, refresh=False):
             "total": None if pd.isna(g["total_line"]) else float(g["total_line"]),
             "venue": g["stadium"], "bowl": g["bowl"], "neutral": g["neutral"], **nfl._proj(preds.get(g["game_id"])),
         })
-    write_json(os.path.join(base, "index.json"), {
+    idx = {
         "sport": "cfb", "season": season,
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "current_week": nfl._current_week(weeks),
         "teams": teams, "has_teams": True, "bundled": True, "rankings": _rankings(season, info, codes, cache_dir),
         "weeks": [{"week": w, "label": label(w), "dates": _dates(weeks[w]), "games": weeks[w], "leaders": wl.get(w)} for w in sorted(weeks)],
-    })
+    }
+    _top_games(idx, base, S, fit, conf, fbs, last_reg)
+    write_json(os.path.join(base, "index.json"), idx)
     print(f"cfb {season}: {sum(len(v) for v in weeks.values())} games, {len(played)} with stats, {len(fbs)} FBS teams")
+
+
+CFP_ROUNDS = [("First Round", 1, "goes to the quarterfinals", "on to the quarterfinals"), ("Quarterfinal", 2, "goes to the semifinals", "on to the semifinals"),
+              ("Semifinal", 3, "plays for the national title", "on to the national championship"), ("National Championship", 4, "is the national champion", None)]
+
+
+def _top_games(idx, base, S, fit, conf, fbs, last_reg):
+    """The best games and biggest playoff games of each week (pipeline/top_games.py)."""
+    every = {g["id"]: g for w in idx["weeks"] for g in w["games"]}
+    reg = S[S["game_type"] == "REG"]
+    fbs_ = set(fbs)
+    # league games in the last full weekend are the title games (Army-Navy has a week to itself after it)
+    size = reg.groupby("week").size()
+    title = next((int(w) for w in sorted(size.index, reverse=True) if size[w] > 2), last_reg)
+    # The schedule file only lists finished games, so in mid-season the rest of
+    # it is unknown and the race can't be played out until everyone's 12 games are in.
+    race = None
+    games = pd.concat([reg["home_team"], reg["away_team"]]).value_counts()
+    if games.reindex(fbs).median() >= 12:
+        race = races.CFBRace([{"id": r.game_id, "period": int(r.week), "neutral": r.neutral, "hs": every[r.game_id]["home_score"],
+                               "as_": every[r.game_id]["away_score"], "home": r.home_team if r.home_team in fbs_ else "FCS",
+                               "away": r.away_team if r.away_team in fbs_ else "FCS"} for r in reg.itertuples()],
+                             sorted(fbs) + ["FCS"], fit.sd, conf, idx["season"], title)
+    post = {}
+    for g in every.values():
+        rnd = next((x for x in CFP_ROUNDS if isinstance(g["bowl"], str) and "College Football Playoff" in g["bowl"] and x[0] in g["bowl"]), None)
+        if not rnd:
+            continue
+        before = after = f"The winner {rnd[2]}"
+        if g["status"] == "final":
+            won = idx["teams"][g["home"] if g["home_score"] > g["away_score"] else g["away"]]["city"]
+            lost = idx["teams"][g["away"] if g["home_score"] > g["away_score"] else g["home"]]["city"]
+            after = f"{won} {rnd[3]}, {lost} out" if rnd[3] else f"{won} won the national title"
+        post[g["id"]] = (rnd[1], before, after)
+    top_games.annotate(idx, base, fit, race, post)
 
 
 RANK_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/rankings"

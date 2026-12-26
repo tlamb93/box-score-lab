@@ -6,6 +6,9 @@ through a sport registry.
 * **Scoreboard**: every game of a week with final scores, kickoff times for
   upcoming games, and the week's leaders (passing, rushing and receiving EPA;
   best offensive and defensive games).
+* **Top games**: above the scores, the three best games and the three with the
+  biggest playoff implications, for games to come and for results
+  (`pipeline/top_games.py`; playoff odds from `pipeline/races.py`).
 * **Game page**: win probability chart, top 10 plays by EPA and by win
   probability swing, offensive / defensive / field position & penalties /
   turnover team stats, per-team splits, passing, rushing and receiving tables,

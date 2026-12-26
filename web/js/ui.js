@@ -577,7 +577,7 @@ function scrollSpy(nav) {
 let sx = null;
 document.addEventListener('touchstart', e => {
   const t = e.touches[0];
-  sx = e.touches.length === 1 && !e.target.closest('.scroll,.weeks,.wlg,.jump,input,select,.srch') && document.querySelector('#app .weeks [aria-current]') ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+  sx = e.touches.length === 1 && !e.target.closest('.scroll,.weeks,.wlg,.tgrid,.jump,input,select,.srch') && document.querySelector('#app .weeks [aria-current]') ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
 }, { passive: true });
 document.addEventListener('touchend', e => {
   if (!sx) return;

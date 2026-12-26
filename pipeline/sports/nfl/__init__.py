@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 
 import predict
+import races
+import top_games
 import windows
 from prose import Voice
 from common import season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
@@ -560,7 +562,7 @@ def build(season, out_dir, cache_dir, refresh=False):
         wl, bundled = _build_stats(season, pbp, sched, base, cache_dir, refresh)
         have_teams = True
 
-    preds = {}
+    preds, fit = {}, None
     if have_teams:
         prev = fetch.schedule(cache_dir)
         from . import avail as av_
@@ -568,7 +570,7 @@ def build(season, out_dir, cache_dir, refresh=False):
         sc = sched[sched["game_type"].isin(["REG", "POST"])] if "game_type" in sched else sched
         avail = av_.football_avail(pbp, sc, PRED["nfl"]["half"], prev_pbp=pp, snaps=fetch.snaps(season, cache_dir, refresh),
                                    inj=fetch.injuries(season, cache_dir, refresh), names=fetch.players(cache_dir)["display_name"].to_dict())
-        preds, rec = football_predictions(sched, "nfl", season, cache_dir, prev=prev[prev["season"] == season - 1], avail=avail)
+        preds, rec, fit = football_predictions(sched, "nfl", season, cache_dir, prev=prev[prev["season"] == season - 1], avail=avail)
         predict.attach(os.path.join(base, "previews.json"), preds, rec, write_json)
         if sched["home_score"].isna().any():  # previews still to come: how each team plays, and the weather
             _, fmodel, _ = _models(season, cache_dir, pbp, False)
@@ -595,7 +597,7 @@ def build(season, out_dir, cache_dir, refresh=False):
             "venue": None if pd.isna(g.get("stadium")) else g["stadium"],
             **_proj(preds.get(g["game_id"])),
         })
-    write_json(os.path.join(base, "index.json"), {
+    idx = {
         "sport": "nfl", "season": season,
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "current_week": _current_week(weeks),
@@ -604,8 +606,36 @@ def build(season, out_dir, cache_dir, refresh=False):
         "bundled": bundled,
         "weeks": [{"week": w, "label": WEEK_LABELS.get(w, f"Week {w}"), "games": weeks[w], "leaders": wl.get(w)}
                   for w in sorted(weeks)],
-    })
+    }
+    if fit:
+        _top_games(idx, base, sched, fit)
+    write_json(os.path.join(base, "index.json"), idx)
     print(f"nfl {season}: {sum(len(v) for v in weeks.values())} games, {len(played)} with stats")
+
+
+def _top_games(idx, base, sched, fit):
+    """The best games and biggest playoff games of each week (pipeline/top_games.py)."""
+    every = {g["id"]: g for w in idx["weeks"] for g in w["games"]}
+    reg = sched[sched["game_type"] == "REG"]
+    race = races.NFLRace([{"id": r.game_id, "period": int(r.week), "home": r.home_team, "away": r.away_team, "neutral": r.location == "Neutral",
+                           "hs": every[r.game_id]["home_score"], "as_": every[r.game_id]["away_score"]} for r in reg.itertuples()],
+                         sorted(teams_json()), fit.sd)
+    names = {t: v["name"] for t, v in teams_json().items()}
+    post = {}
+    for r in sched[sched["game_type"].isin(ROUNDS)].itertuples():
+        g = every[r.game_id]
+        n, prize = ROUNDS[r.game_type]
+        after = f"The winner {prize}"
+        if g["status"] == "final":
+            won, lost = (r.home_team, r.away_team) if g["home_score"] > g["away_score"] else (r.away_team, r.home_team)
+            after = f"{names[won]} {PAST[r.game_type]}, {names[lost]} out" if r.game_type != "SB" else f"{names[won]} won the Super Bowl"
+        post[r.game_id] = (n, f"The winner {prize}", after)
+    top_games.annotate(idx, base, fit, race, post, words={"bye": "No. 1 seed"})
+
+
+ROUNDS = {"WC": (1, "goes to the divisional round"), "DIV": (2, "goes to the conference championship"),
+          "CON": (3, "goes to the Super Bowl"), "SB": (4, "takes the title")}
+PAST = {"WC": "on to the divisional round", "DIV": "on to the conference championship", "CON": "on to the Super Bowl"}
 
 
 # --- score predictions (pipeline/predict.py) ------------------------------------
@@ -666,7 +696,7 @@ def football_predictions(sched, sport, season, cache_dir, prev=None, group=None,
         os.makedirs(os.path.dirname(saved), exist_ok=True)
         with open(os.path.join(cache_dir, sport, f"pred_ratings_{season}.json"), "w") as fh:
             json.dump({"mu": full["mu"], "home": full["home"], "teams": {t: list(v) for t, v in full["teams"].items()}}, fh)
-    return preds, rec
+    return preds, rec, top_games.Fit(played, prior, cfg["lam"], cfg["half"], group, rank_pool, rec["sd"])
 
 
 def _proj(p):
