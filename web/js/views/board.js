@@ -47,6 +47,7 @@ export async function board(ctx, season, week) {
       `<a href="${H.board(sport, season, w.week)}" ${w.week === wk.week ? 'aria-current="page"' : ''}>${esc(w.label.replace('Week ', 'Wk '))}</a>`).join('')}</nav>
   </section>
   ${staleBanner(idx.updated)}
+  ${topGames(sport, wk, idx.teams, ranks)}
   ${groups.map(([label, gs]) => `<section class="ggrp">${label ? `<h2 class="gh2">${esc(label)}</h2>` : ''}
     <div class="games">${gs.map(g => card(sport, g, idx.teams, ranks)).join('')}</div></section>`).join('')}
   ${rankedPoll && confs.length ? `<p class="note">Ranks are the latest ${esc(idx.rankings.headline || rankedPoll + ' rankings')}.</p>` : ''}
@@ -71,6 +72,33 @@ export async function board(ctx, season, week) {
     location.hash = H.board(sport, y, to?.week).slice(1);
   };
   centerChip(app.querySelector('.weeks [aria-current]'));
+}
+
+// Top games: the three best and the three with the most riding on them, for the
+// games still to come and for the finished ones (pipeline/top_games.py).
+function topGames(sport, period, teams, ranks = {}) {
+  const blocks = [['next', 'Games to watch'], ['done', 'Top results']].filter(([k]) => period.top?.[k] && (period.games.length > 1 || period.top[k].playoff?.length));
+  if (!blocks.length) return '';
+  const side = (g, t, s, o) => {
+    const fin = g.status === 'final';
+    return `<span class="tgt ${fin && s < o ? 'lose' : ''}">${badge(t, teams, 'sm')}${ranks[t] ? `<span class="trk">${ranks[t]}</span>` : ''}<span class="nm">${esc((sport === 'cfb' ? teams[t]?.city : teams[t]?.name) || t)}</span>${fin ? `<b>${s}</b>` : ''}</span>`;
+  };
+  const item = e => {
+    const g = period.games.find(x => x.id === e.id);
+    if (!g) return '';
+    const href = g.stats ? H.game(sport, g.id) : g.preview ? H.preview(sport, g.id) : null;
+    const why = e.lines ? e.lines.map(l => `<span>${l.t ? `<b>${esc(l.t)}</b> ` : ''}${esc(l.text)}</span>`).join('') : `<span>${esc(e.why)}</span>`;
+    const body = `<span class="tgg">${side(g, g.away, g.away_score, g.home_score)}<i>${g.neutral ? 'vs' : '@'}</i>${side(g, g.home, g.home_score, g.away_score)}</span>
+      <span class="tgw">${why}</span><span class="tgs">${esc(statusText(g))}${href ? ` · ${g.stats ? 'Box score' : 'Preview'} ›` : ''}</span>`;
+    return `<li>${href ? `<a href="${href}">${body}</a>` : `<div>${body}</div>`}</li>`;
+  };
+  const list = (title, es, none) => !es ? '' : `<div class="tgc"><h3>${title}</h3>${es.length ? `<ol>${es.map(item).join('')}</ol>` : `<p class="note">${none}</p>`}</div>`;
+  return blocks.map(([k, title]) => {
+    const t = period.top[k];
+    return `<section class="topg"><h2 class="gh2">${title}</h2><div class="tgrid">
+      ${period.games.length > 1 ? list(k === 'next' ? 'Best games' : 'Best games played', t.best, 'No games to rank here.') : ''}
+      ${list('Biggest playoff implications', t.playoff, 'No game here moves the playoff picture much.')}</div></section>`;
+  }).join('');
 }
 
 // Leaders: every list shows its top 5; one button opens all of them.
@@ -122,6 +150,7 @@ function dayBoard(ctx, season, idx, date) {
     ${step(i + 1, '›', 'Next day')}</div>
   </section>
   ${staleBanner(idx.updated)}
+  ${topGames(sport, day, idx.teams)}
   <section class="ggrp"><div class="games">${games.map(g => card(sport, g, idx.teams)).join('')}</div></section>
   ${day.leaders ? leaders(sport, season, day, idx.teams, `${day.short} Leaders`).replace('class="wl"', 'class="wl wide"') : finals ? '' : '<p class="note wl">Leaders appear here once games go final.</p>'}`;
   bindLeaders(app);

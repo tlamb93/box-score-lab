@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 
 import predict
+import races
+import top_games
 import windows
 from common import nhl_standings, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from prose import Voice, count, stat
@@ -250,7 +252,7 @@ def build(season, out_dir, cache_dir, refresh=False):
         })
     for d in days:
         days[d].sort(key=lambda x: x["iso"])
-    preds, model_rec = _predictions(season, sched, days, day_of, cache_dir, teams_ok, tg)
+    preds, model_rec, fit = _predictions(season, sched, days, day_of, cache_dir, teams_ok, tg)
     for d in days.values():
         for g in d:
             pr = preds.get(g["id"])
@@ -263,13 +265,15 @@ def build(season, out_dir, cache_dir, refresh=False):
     for t_, s_ in stand.items():
         if t_ in T:
             T[t_]["st"] = s_
-    write_json(os.path.join(base, "index.json"), {
+    idx = {
         "sport": "nhl", "season": season, "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "current_day": _current_day(days), "teams": T, "has_teams": True, "bundled": True,
         "days": [{"date": d, "label": _day_label(pd.Timestamp(d), any(playoff.get(x["id"].split("_")[-1]) for x in days[d]), True),
                   "short": pd.Timestamp(d).strftime("%b %-d"), "dow": pd.Timestamp(d).strftime("%a"),
                   "games": days[d], "leaders": dl.get(d)} for d in sorted(days)],
-    })
+    }
+    _top_games(idx, base, sched, day_of, fit)
+    write_json(os.path.join(base, "index.json"), idx)
 
     # teams
     tg = st.add_box(tg, sk, gl)
@@ -602,7 +606,22 @@ def _predictions(season, sched, days, day_of, cache_dir, teams_ok, tg):
     preds, rec = predict.build(played, up, PRED_LAM, 1.5, prior=prior, rank_pool=set(teams_ok), half=PRED_HALF, dec=2)
     for v in preds.values():
         v["out"] = []
-    return preds, rec
+    return preds, rec, top_games.Fit(played, prior, PRED_LAM, PRED_HALF, None, set(teams_ok), rec["sd"])
+
+
+NHL_ROUNDS = {1: "First round", 2: "Second round", 3: "Conference final", 4: "Stanley Cup Final"}
+
+
+def _top_games(idx, base, sched, day_of, fit):
+    """The best games and biggest playoff games of each day (pipeline/top_games.py)."""
+    raw = lambda g: g["id"].split("_")[-1]
+    every = [g for d in idx["days"] for g in d["games"]]
+    rnd = {r.gid: int(r.playoff_round) for r in sched.itertuples() if r.game_type == "P"}
+    race = races.NHLRace([{"id": g["id"], "period": day_of[raw(g)], "home": g["home"], "away": g["away"], "hs": g["home_score"], "as_": g["away_score"],
+                           "ot": g["ot"]} for g in every if raw(g) not in rnd], sorted(TEAMS), fit.sd)
+    rounds = {g["id"]: (rnd[raw(g)], NHL_ROUNDS.get(rnd[raw(g)], "Playoffs")) for g in every if raw(g) in rnd}
+    post = top_games.series([g for g in every if g["id"] in rounds], rounds)
+    top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])])
 
 
 # --- players -------------------------------------------------------------------

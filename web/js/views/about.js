@@ -70,13 +70,23 @@ export async function about(ctx) {
     <h3>Game stories, fingerprints and scouting</h3><p>Stories say who won the expected-goals battle and why the result matched it or didn't (goaltending, finishing), name the best skater by xGameSc, and add special teams when they mattered. Fingerprints have twelve spokes in four groups of three: finishing at the top (shooting %, shot quality, goals above expected; on defense save %, shot quality allowed and goals saved above expected), shot volume on the right (5-on-5 attempts, shots on goal, 5-on-5 xG), danger at the bottom (high-danger, rebound and rush chances) and special teams on the left (penalties drawn, power-play xG, power-play %; on defense discipline, short-handed xG allowed and penalty kill). Each defense spoke sits behind the offense spoke it answers. Scouting reports and matchups compare each phase with the opponent's, ranked among all 32 teams.</p>
     <h3>Predictions</h3><p>Each team gets an offense and a defense rating in goals per game, fit to every result this season (overtime goals count, shootouts don't), adjusted for opponents, starting from last season's ratings faded toward average, with recent games counting more. Win chances come from how far off the margins have been. It doesn't know who is in goal.</p>`)}` }),
   };
+  const RACE = {
+    nfl: 'the seven teams in each conference, using the league’s tiebreakers up to strength of schedule, with the division title and the No. 1 seed counted as smaller prizes',
+    cfb: 'the 12-team playoff, with the committee modelled as strength of record (each result against what a typical top-12 team would do in that game, plus a little for how good the team looks) and a first-round bye counted as a smaller prize. During the season it waits until the full schedule is known',
+    nba: 'the top six in each conference and the play-in, with skipping the play-in and finishing first counted as smaller prizes. Ties go to point differential, not head-to-head',
+    nhl: 'the top three in each division and two wild cards per conference, with the division title counted as a smaller prize',
+  };
+  const top = sec('a-top', 'Top games', `<p>The scores page picks up to three games each ${idx.days ? 'day' : 'week'} for each list, separately for games to come and finished ones.</p>
+    <p><b>Best games to come</b> rank by how good both teams are in this app’s ratings, with the weaker team counting more, and how even the win chances look. <b>Best games played</b> rank by how much the win chance moved, how open the last stretch was, how unlikely the winner once looked and how good both teams were coming in.</p>
+    <p><b>Biggest playoff implications</b> rank by how far a game moves its two teams’ chances. The rest of the season is played out 1,500 times with this app’s win chances as they stood that ${idx.days ? 'day' : 'week'}, then again with that one result flipped. It covers ${RACE[sport]}. The numbers are estimates, and “over 99%” doesn’t mean a team has clinched. In the playoffs, games rank by what they settle.</p>`);
   const D = (ALL[sport] || ALL.nfl)();
   app.innerHTML = `
   <section class="hero"><h1>How it works</h1><p>Where the numbers come from, what they mean and how the models work. Data last updated ${esc(idx.updated.replace('T', ' '))} UTC.</p></section>
-  <nav class="jump sticky" aria-label="Sections"><a href="#a-data" data-j>Data</a><a href="#a-pct" data-j>Colours</a>${D.neu ? '<a href="#a-neutral" data-j>Neutral</a>' : ''}<a href="#a-models" data-j>Models</a><a href="#a-stats" data-j>Every stat</a></nav>
+  <nav class="jump sticky" aria-label="Sections"><a href="#a-data" data-j>Data</a><a href="#a-pct" data-j>Colours</a>${D.neu ? '<a href="#a-neutral" data-j>Neutral</a>' : ''}<a href="#a-top" data-j>Top games</a><a href="#a-models" data-j>Models</a><a href="#a-stats" data-j>Every stat</a></nav>
   ${D.data}
   ${D.pct}
   ${D.neu}
+  ${top}
   ${D.mod}
   ${sec('a-stats', 'Every stat', `<dl class="gl">${Object.entries(G).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`)}`;
   app.querySelectorAll('[data-j]').forEach(l => l.addEventListener('click', e => { e.preventDefault(); document.getElementById(l.getAttribute('href').slice(1))?.scrollIntoView(); }));

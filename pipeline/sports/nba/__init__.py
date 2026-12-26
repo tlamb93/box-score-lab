@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 
 import predict
+import races
+import top_games
 import windows
 from common import nba_standings, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from prose import Voice, stat
@@ -301,7 +303,7 @@ def build(season, out_dir, cache_dir, refresh=False):
         })
     for d in days:
         days[d].sort(key=lambda x: x["iso"])
-    preds, model_rec = _predictions(season, sched_by, days, day_of, cache_dir, teams_ok, pg)
+    preds, model_rec, fit = _predictions(season, sched_by, days, day_of, cache_dir, teams_ok, pg)
     for d in days.values():
         for g in d:
             p = preds.get(g["id"])
@@ -313,13 +315,15 @@ def build(season, out_dir, cache_dir, refresh=False):
     for t_, s_ in stand.items():
         if t_ in T:
             T[t_]["st"] = s_
-    write_json(os.path.join(base, "index.json"), {
+    idx = {
         "sport": "nba", "season": season, "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
         "current_day": _current_day(days), "teams": T, "has_teams": True, "bundled": True,
         "days": [{"date": d, "label": _day_label(pd.Timestamp(d), max(stype.get(x["id"].split("_")[-1], 2) for x in days[d]), True),
                   "short": pd.Timestamp(d).strftime("%b %-d"), "dow": pd.Timestamp(d).strftime("%a"),
                   "games": days[d], "leaders": dl.get(d)} for d in sorted(days)],
-    })
+    }
+    _top_games(idx, base, sched_by, stype, day_of, fit)
+    write_json(os.path.join(base, "index.json"), idx)
 
     # teams
     S = st.season(tg)
@@ -557,7 +561,32 @@ def _predictions(season, sched_by, days, day_of, cache_dir, teams_ok, pg):
         if p:
             p["out"] = [{**w, "team": t, "pts": round(w["value"] * k, 1)} for t in (r["home"], r["away"])
                         for w in upc.get((r["day"], t), (0, []))[1] if abs(w["value"] * k) >= 0.3]
-    return preds, rec
+    return preds, rec, top_games.Fit(played, prior, PRED_LAM, PRED_HALF, None, set(teams_ok), rec["sd"])
+
+
+def _top_games(idx, base, sched_by, stype, day_of, fit):
+    """The best games and biggest playoff games of each day (pipeline/top_games.py)."""
+    raw = lambda g: g["id"].split("_")[-1]
+    every = [g for d in idx["days"] for g in d["games"]]
+    note = sched_by["notes_headline"].fillna("").to_dict() if "notes_headline" in sched_by else {}
+    # the NBA Cup final is the one game that doesn't count in the standings
+    reg = [g for g in every if stype.get(raw(g), 2) == 2 and not ("NBA Cup" in note.get(raw(g), "") and note[raw(g)].endswith(("Championship", "Final")))]
+    race = races.NBARace([{"id": g["id"], "period": day_of[raw(g)], "home": g["home"], "away": g["away"], "hs": g["home_score"], "as_": g["away_score"]}
+                          for g in reg], sorted(t for ts in races.NBA_CONF.values() for t in ts), fit.sd)
+    rounds = {}
+    for g in every:
+        if stype.get(raw(g)) == 3:
+            label = note.get(raw(g), "").split(" - ")[0]
+            n = 4 if "NBA Finals" in label else 3 if "Conf" in label or "Finals" in label else 2 if "Semi" in label else 1
+            rounds[g["id"]] = (n, label.replace("1st Round", "first round").replace("Semifinals", "semifinals") or "Playoffs")
+    post = top_games.series([g for g in every if g["id"] in rounds], rounds)
+    for g in every:
+        if stype.get(raw(g)) == 5:
+            n = note.get(raw(g), "")
+            w, t = (0.8, "Play-in · The winner takes the 8th seed, the loser is out") if "8th Seed" in n else \
+                (0.6, "Play-in · The winner takes the 7th seed") if "7th Place" in n else (0.4, "Play-in · The loser is out") if "9th Place" in n else (0.5, "Play-in game")
+            post[g["id"]] = (w, t, t)
+    top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])])
 
 
 def _range(games):
