@@ -77,7 +77,7 @@ export async function about(ctx) {
     nhl: 'the top three in each division and two wild cards per conference, with the division title counted as a smaller prize',
   };
   const top = sec('a-top', 'Top games', `<p>The scores page picks up to three games each ${idx.days ? 'day' : 'week'} for each list, separately for games to come and finished ones.</p>
-    <p><b>Best games to come</b> rank by how good both teams are in this app’s ratings, with the weaker team counting more, and how even the win chances look. <b>Best games played</b> rank by how much the win chance moved, how open the last stretch was, how unlikely the winner once looked and how good both teams were coming in.</p>
+    <p><b>Best games to come</b> rank by how good both teams are in this app’s ratings, with the weaker team counting more, and how even the win chances look. <b>Best games played</b> rank by ${sport === 'cfb' ? 'how much the win chance moved, how close the final score was, how far the winner came back' : 'how much the win chance moved, how open the last stretch was, how unlikely the winner once looked'} and how good both teams were coming in.</p>
     <p><b>Biggest playoff implications</b> rank by how far a game moves its two teams’ chances. The rest of the season is played out 1,500 times with this app’s win chances as they stood that ${idx.days ? 'day' : 'week'}, then again with that one result flipped. It covers ${RACE[sport]}. The numbers are estimates, and “over 99%” doesn’t mean a team has clinched. In the playoffs, games rank by what they settle.</p>`);
   const D = (ALL[sport] || ALL.nfl)();
   app.innerHTML = `
