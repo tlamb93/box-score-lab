@@ -599,7 +599,7 @@ def _predictions(season, sched, days, day_of, cache_dir, teams_ok, tg):
             prior = predict.Model(_played_frame(pr), PRED_LAM).as_prior(PRED_FADE)
     up = pd.DataFrame([{"id": g["id"], "day": g["date"], "home": g["home"], "away": g["away"], "neutral": False}
                        for d in days.values() for g in d if g["preview"]], columns=["id", "day", "home", "away", "neutral"])
-    preds, rec = predict.build(played, up, PRED_LAM, 1.5, prior=prior, rank_pool=set(teams_ok), half=PRED_HALF)
+    preds, rec = predict.build(played, up, PRED_LAM, 1.5, prior=prior, rank_pool=set(teams_ok), half=PRED_HALF, dec=2)
     for v in preds.values():
         v["out"] = []
     return preds, rec

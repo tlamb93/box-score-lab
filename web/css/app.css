@@ -558,6 +558,11 @@ body.srch-open{overflow:hidden}
   .game.cfb .tn{display:none}
   .game .sc{font-size:17px}
   .game .wpc{margin-inline-end:4px;font-size:10.5px}
+  /* two-decimal goal projections: win chance goes under the score, so team names keep their room */
+  .game.nhl.sched .row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:1px 6px}
+  .game.nhl.sched .badge,.game.nhl.sched .nm{grid-row:1/3}
+  .game.nhl.sched .sc{grid-area:1/3;font-size:15px}
+  .game.nhl.sched .wpc{grid-area:2/3;margin:0;text-align:end}
   .game .meta{font-size:10.5px;margin-top:5px;padding-top:5px}
   .ln{font-size:10.5px}
   .ln .lean{padding:1px 5px}

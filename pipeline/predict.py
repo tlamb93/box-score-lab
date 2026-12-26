@@ -92,7 +92,7 @@ class Model:
         return ph, pa, {"home_off": oh, "home_def": dh, "away_off": oa, "away_def": da, "edge": e}
 
 
-def build(played, upcoming, lam, sd_floor, group=None, rank_pool=None, min_games=1, prior=None, half=None, features=()):
+def build(played, upcoming, lam, sd_floor, group=None, rank_pool=None, min_games=1, prior=None, half=None, features=(), dec=1):
     """played: finished games with columns period, home, away, hs, as_, neutral.
     upcoming: DataFrame with id, home, away, neutral. Returns ({id: pred}, record).
 
@@ -100,7 +100,9 @@ def build(played, upcoming, lam, sd_floor, group=None, rank_pool=None, min_games
     f_<name>_a on both frames, in points of team strength gained (+) or lost
     (-) against the players the ratings were built with. A coefficient per
     feature is fit to the replayed season's misses, so the data decide how
-    much a missing player costs."""
+    much a missing player costs.
+
+    dec: decimals kept in each team's projected score."""
     played = played.sort_values("period").reset_index(drop=True)
     for f in features:
         for side in "ha":
@@ -195,7 +197,7 @@ def build(played, upcoming, lam, sd_floor, group=None, rank_pool=None, min_games
         # each team's own score is about as uncertain as the margin / sqrt(2)
         s1 = sd / math.sqrt(2)
         out[r["id"]] = {
-            "h": round(ph, 1), "a": round(pa, 1), "wp_h": round(wp, 3), "margin": round(margin, 1), "total": round(ph + pa, 1),
+            "h": round(ph, dec), "a": round(pa, dec), "wp_h": round(wp, 3), "margin": round(margin, 1), "total": round(ph + pa, 1),
             "sd": round(sd, 1), "lg_total": round(lg_total, 1), "mu": round(m.mu, 1), "neutral": bool(r["neutral"]),
             "range": {"h": [round(ph - z80 * s1), round(ph + z80 * s1)], "a": [round(pa - z80 * s1), round(pa + z80 * s1)],
                       "margin": [round(margin - z80 * sd, 1), round(margin + z80 * sd, 1)]},
