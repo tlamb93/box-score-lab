@@ -349,7 +349,7 @@ def build(season, out_dir, cache_dir, refresh=False):
         "teams": teams, "has_teams": True, "bundled": True, "rankings": _rankings(season, info, codes, cache_dir),
         "weeks": [{"week": w, "label": label(w), "dates": _dates(weeks[w]), "games": weeks[w], "leaders": wl.get(w)} for w in sorted(weeks)],
     }
-    _top_games(idx, base, S, fit, conf, fbs, last_reg)
+    _top_games(idx, base, S, fit, conf, fbs, last_reg, _behind(f, S))
     write_json(os.path.join(base, "index.json"), idx)
     print(f"cfb {season}: {sum(len(v) for v in weeks.values())} games, {len(played)} with stats, {len(fbs)} FBS teams")
 
@@ -358,7 +358,21 @@ CFP_ROUNDS = [("First Round", 1, "goes to the quarterfinals", "on to the quarter
               ("Semifinal", 3, "plays for the national title", "on to the national championship"), ("National Championship", 4, "is the national champion", None)]
 
 
-def _top_games(idx, base, S, fit, conf, fbs, last_reg):
+def _behind(f, S):
+    """The most each winner trailed by: {game id: points}. The third-largest
+    deficit of any play, so a stray score on one or two plays doesn't count."""
+    p = f.dropna(subset=["total_home_score", "total_away_score"])
+    lead = dict(tuple((p["total_home_score"] - p["total_away_score"]).groupby(p["game_id"])))
+    out = {}
+    for r in S[S["home_score"].notna()].itertuples():
+        x = lead.get(r.game_id)
+        if x is not None and len(x) >= 3 and r.home_score != r.away_score:
+            down = -x if r.home_score > r.away_score else x
+            out[r.game_id] = max(0.0, float(down.nlargest(3).iloc[-1]))
+    return out
+
+
+def _top_games(idx, base, S, fit, conf, fbs, last_reg, behind):
     """The best games and biggest playoff games of each week (pipeline/top_games.py)."""
     every = {g["id"]: g for w in idx["weeks"] for g in w["games"]}
     reg = S[S["game_type"] == "REG"]
@@ -386,7 +400,7 @@ def _top_games(idx, base, S, fit, conf, fbs, last_reg):
             lost = idx["teams"][g["away"] if g["home_score"] > g["away_score"] else g["home"]]["city"]
             after = f"{won} {rnd[3]}, {lost} out" if rnd[3] else f"{won} won the national title"
         post[g["id"]] = (rnd[1], before, after)
-    top_games.annotate(idx, base, fit, race, post)
+    top_games.annotate(idx, base, fit, race, post, behind=behind)
 
 
 RANK_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/rankings"

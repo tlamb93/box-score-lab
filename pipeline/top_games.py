@@ -75,22 +75,30 @@ class Ratings:
         return f"{ordinal(r[0])} vs {ordinal(r[1])} in our ratings" if len(r) == 2 else ""
 
 
-def drama(wp, total=None):
+def drama(wp, home_won=None, jumbled=False):
     """How a finished game went, from its home win chance over time [[x, p], ...]:
-    movement, how open the last stretch was, and the winner's lowest chance."""
+    movement, how open the last stretch was, and the winner's lowest chance.
+    jumbled: the college feed has plays out of order and stray points from the
+    other team's side, so sort by the clock and take a running median. That is
+    good enough for how much a game moved, but not to quote a chance from."""
+    end = wp[-1:]
+    if jumbled:
+        body = sorted(wp[:-1], key=lambda q: q[0])
+        ps = [q[1] for q in body]
+        wp = [[q[0], float(np.median(ps[max(0, i - 3):i + 4]))] for i, q in enumerate(body)] + end
     x = np.array([p[0] for p in wp], dtype=float)
     p = np.array([q[1] for q in wp], dtype=float)
     if len(p) < 10 or x[-1] <= 0:
         return None
-    won = p if p[-1] >= 0.5 else 1 - p
+    won = p if (p[-1] >= 0.5 if home_won is None else home_won) else 1 - p
     late = (x >= 0.88 * x[-1]) & (np.arange(len(p)) < len(p) - 1)  # the last point is the result itself
     open_ = 4 * p[late] * (1 - p[late])
     return {"move": float(np.abs(np.diff(p[:-1])).sum()), "late": float(open_.mean()) if late.any() else 0.0, "low": float(won[:-1].min())}
 
 
-def _dramas(base, games):
+def _dramas(base, games, jumbled=False):
     """drama() for every finished game, read from the season's game files."""
-    want = {g["id"] for g in games if g["status"] == "final"}
+    want = {g["id"]: g for g in games if g["status"] == "final"}
     out = {}
     folder = os.path.join(base, "games")
     for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
@@ -98,7 +106,7 @@ def _dramas(base, games):
             with open(os.path.join(folder, f)) as fh:
                 for gid, g in json.load(fh).items():
                     if gid in want and g.get("wp"):
-                        d = drama(g["wp"])
+                        d = drama(g["wp"], want[gid]["home_score"] > want[gid]["away_score"], jumbled)
                         if d:
                             out[gid] = d
     return out
@@ -118,12 +126,15 @@ def _best_next(games, R):
     return [{"id": i, "why": w} for _, i, w in sorted(rows, key=lambda r: (-r[0], r[1]))[:TOP]]
 
 
-def _best_done(games, R, dramas, ref, sport, name):
+def _best_done(games, R, dramas, ref, sport, name, behind=None):
     rows = []
     for g in games:
         m = abs(g["home_score"] - g["away_score"])
         d = dramas.get(g["id"])
-        if d:
+        down = None if behind is None else behind.get(g["id"], 0)
+        if d and down is not None:
+            x = 0.4 * min(1, d["move"] / ref) + 0.4 * math.exp(-max(0, m - 1) / 8) + 0.2 * min(1, down / 21)
+        elif d:
             x = 0.4 * min(1, d["move"] / ref) + 0.4 * d["late"] + 0.2 * max(0, 1 - 2 * d["low"])
         else:  # no play-by-play yet: go by the score
             x = 0.6 * math.exp(-m / (0.5 * R.sd)) + (0.2 if g["ot"] else 0)
@@ -136,9 +147,11 @@ def _best_done(games, R, dramas, ref, sport, name):
             why.append("ended tied")
         elif not g.get("so"):
             why.append(f"won by {m} {UNIT[sport]}{'s' if m != 1 else ''}")
-        if d and d["low"] < 0.2 and m:
+        if down is not None and down >= 10 and m:
+            why.append(f"{name(g['home'] if g['home_score'] > g['away_score'] else g['away'])} came back from {down:.0f} down")
+        elif d and down is None and d["low"] < 0.2 and m:
             who = name(g["home"] if g["home_score"] > g["away_score"] else g["away"])
-            why.append(f"{who} {'was' if sport == 'cfb' else 'were'} {'' if d['low'] < 0.01 else 'at '}{pct(d['low'])} to win at one point")
+            why.append(f"{who} were {'' if d['low'] < 0.01 else 'at '}{pct(d['low'])} to win at one point")
         elif R.pairing(g):
             why.append(R.pairing(g))
         text = " · ".join(why)
@@ -187,17 +200,18 @@ def _knockout(games, R, post):
     return [{"id": i, "lines": [{"t": None, "text": t}]} for _, _, i, t in sorted(rows, key=lambda r: (-r[0], -r[1], r[2]))[:TOP]]
 
 
-def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None):
+def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, behind=None):
     """idx: a season's index.json as a dict (changed in place). race: a
     races.Race or None. post: see _knockout. period_of: a period of idx -> the
-    model's period number (the week by default)."""
+    model's period number (the week by default). behind: id -> the winner's
+    biggest deficit, for a sport whose win chances can't be quoted."""
     sport, teams = idx["sport"], idx["teams"]
     periods = idx.get("days") or idx["weeks"]
     period_of = period_of or (lambda p: p["week"])
     words = {**WORDS, **(words or {})}
     # colleges go by school, the rest by nickname
     name = lambda t: (teams.get(t) or {}).get("city" if sport == "cfb" else "name") or t
-    dramas = _dramas(base, [g for p in periods for g in p["games"]])
+    dramas = _dramas(base, [g for p in periods for g in p["games"]], jumbled=sport == "cfb")
     ref = float(np.percentile([d["move"] for d in dramas.values()], 95)) if dramas else 1.0
     now, racing = Ratings(fit), None
     for p in periods:
@@ -211,7 +225,7 @@ def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None):
             R = Ratings(fit, per) if key == "done" else now
             if not R.ok:
                 continue
-            out = {"best": _best_done(games, R, dramas, ref, sport, name) if key == "done" else _best_next(games, R)}
+            out = {"best": _best_done(games, R, dramas, ref, sport, name, behind) if key == "done" else _best_next(games, R)}
             big = _knockout(games, R, post or {})
             if race is not None and len(big) < TOP and any(g["id"] in race.col for g in games):
                 if key == "done":
