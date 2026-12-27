@@ -24,6 +24,7 @@ from collections import namedtuple
 import numpy as np
 
 import predict
+import rooting
 
 TOP = 3
 MIN_STAKE = 0.02  # a game that moves nobody's chances by this much isn't listed
@@ -159,14 +160,14 @@ def _best_done(games, R, dramas, ref, sport, name, behind=None):
     return [{"id": i, "why": w} for _, i, w in sorted(rows, key=lambda r: (-r[0], r[1]))[:TOP]]
 
 
-def _stakes(games, race, name, words):
+def _stakes(games, race, name, words, swings=None):
     """Regular-season games by how far they move both teams' chances."""
     weight = {"in": 1.0, **race.PRIZES}
     rows = []
     for g in games:
         if g["id"] not in race.col:
             continue
-        o = race.game(g["id"])
+        o = race.game(g["id"], (swings or {}).get(g["id"]))
         sides = []
         for t in (g["home"], g["away"]):
             if t not in o["in"]:  # an FCS opponent
@@ -204,7 +205,8 @@ def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, b
     """idx: a season's index.json as a dict (changed in place). race: a
     races.Race or None. post: see _knockout. period_of: a period of idx -> the
     model's period number (the week by default). behind: id -> the winner's
-    biggest deficit, for a sport whose win chances can't be quoted."""
+    biggest deficit, for a sport whose win chances can't be quoted.
+    Returns the cheering guide (pipeline/rooting.py), or None for a sport without one."""
     sport, teams = idx["sport"], idx["teams"]
     periods = idx.get("days") or idx["weeks"]
     period_of = period_of or (lambda p: p["week"])
@@ -214,11 +216,13 @@ def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, b
     dramas = _dramas(base, [g for p in periods for g in p["games"]], jumbled=sport == "cfb")
     ref = float(np.percentile([d["move"] for d in dramas.values()], 95)) if dramas else 1.0
     now, racing = Ratings(fit), None
+    # the cheering guide, for the games ahead and the latest results
+    guide = rooting.Guide(race, words, [(p.get("date") or p["week"], period_of(p), p["games"]) for p in periods]) if race is not None and race.GUIDE_SIMS else None
     for p in periods:
         top = {}
         done = [g for g in p["games"] if g["status"] == "final"]
         nxt = [g for g in p["games"] if g["status"] != "final" and g.get("proj")]
-        for key, games in (("done", done), ("next", nxt)):
+        for key, games in (("next", nxt), ("done", done)):
             if not games:
                 continue
             per = period_of(p)
@@ -227,17 +231,23 @@ def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, b
                 continue
             out = {"best": _best_done(games, R, dramas, ref, sport, name, behind) if key == "done" else _best_next(games, R)}
             big = _knockout(games, R, post or {})
-            if race is not None and len(big) < TOP and any(g["id"] in race.col for g in games):
+            if race is not None and any(g["id"] in race.col for g in games) and (len(big) < TOP or guide):
+                recent = guide and per in guide.recent
+                r = guide.race if guide and (key == "next" or recent) else race
                 if key == "done":
-                    race.start(R.model, per)
+                    r.start(R.model, per)
+                    racing = None if r is racing else racing  # the shared race now stands at an earlier date
                 elif racing is None:
-                    racing = race.start(R.model, float("inf"))  # every finished game counts
-                big += _stakes(games, race, name, words)[:TOP - len(big)]
+                    racing = r.start(R.model, float("inf"))  # every finished game counts
+                swings = guide.add(p.get("date") or p["week"], key, games) if guide and (key == "next" or recent) else None
+                if len(big) < TOP:
+                    big += _stakes(games, r, name, words, swings)[:TOP - len(big)]
             if big or race is not None:  # with no race to play out there is nothing to say about the regular season
                 out["playoff"] = big
             top[key] = out
         if top:
             p["top"] = top
+    return guide.data() if guide else None
 
 
 def series(games, rounds, best_of=7):

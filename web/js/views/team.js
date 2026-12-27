@@ -1,4 +1,5 @@
 import { esc, fmt, chip, ord } from '../format.js';
+import { canFav, isFav, toggleFav } from '../favs.js';
 import { pbars, pills, res } from '../collapse.js';
 import { get, teamLogs, NotFound, winSeg, bindWin, badge, H, crumbs, seasonOpts, seasonName, state, redraw, toolbar, bindToolbar, bindJumps, liveChart, drawSeason, drawRadar, fpLegend, teamName, meta, writeup, statChips } from '../ui.js';
 
@@ -151,7 +152,7 @@ export async function team(ctx, season, t) {
   app.innerHTML = `
   <section class="gh th" style="--tc:${esc(color)};--ac:${esc(color)};--hc:${esc(T[t]?.alt || color)}">
     ${crumbs([[S.name, H.board(sport, season)], [`${seasonName(S, season)} Teams`, H.teams(sport, season)], [T[t]?.name || t]])}
-    <div class="thd">${badge(t, T, 'lg')}<div><span class="city">${esc(T[t]?.city)}</span><h1>${esc(T[t]?.name)}</h1><p>${esc(fullRecord)} · ${esc(seasonName(S, season))} season through ${esc(data.through)}</p></div></div>
+    <div class="thd">${badge(t, T, 'lg')}<div><span class="city">${esc(T[t]?.city)}</span><h1>${esc(T[t]?.name)}</h1><p>${esc(fullRecord)} · ${esc(seasonName(S, season))} season through ${esc(data.through)}</p>${canFav(sport) ? `<button type="button" class="toggle favbtn" id="fav" aria-pressed="${isFav(sport, t)}">${isFav(sport, t) ? '★ Favorite team' : '☆ Add to favorites'}</button>` : ''}</div></div>
   </section>
   <nav class="jump sticky" aria-label="Sections"><a href="#scout" data-j>Scouting</a><a href="#matchups" data-j>Matchups</a><a href="#trend" data-j>Season</a><a href="#fingerprint" data-j>Fingerprint</a><a href="#games" data-j>Games</a>${S.teamJumps.map(([id, l]) => `<a href="#${id}" data-j>${esc(l)}</a>`).join('')}<a href="#roster" data-j>Players</a></nav>
   <div class="winbar">${winSeg()}<p class="dim small">${short ? `This team has played ${d.games.length} games, so last ${state.win} is the full season.`
@@ -179,6 +180,12 @@ export async function team(ctx, season, t) {
     liveChart(document.getElementById(id), (el, w) => drawRadar(el, w, { axes: fp[side].axes, groups: ctx.S.fpGroups, series: [{ name: T[t]?.name, color, values: fp[side].values[0] }] }));
   }
   bindJumps(app);
+  document.getElementById('fav')?.addEventListener('click', e => {
+    toggleFav(sport, t);
+    const on = isFav(sport, t), b = e.currentTarget;
+    b.setAttribute('aria-pressed', on);
+    b.textContent = on ? '★ Favorite team' : '☆ Add to favorites';
+  });
   bindWin(() => team(ctx, season, t));
   bindToolbar(() => team(ctx, season, t));
 }

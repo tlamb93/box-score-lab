@@ -12,6 +12,7 @@ gap between a team's chances with a win and with a loss is what is at stake.
 Each sport has its own rules (`outcomes`): who gets in, and the next prizes
 (a division title, a bye, avoiding the play-in).
 """
+import copy
 import math
 
 import numpy as np
@@ -39,6 +40,7 @@ class Race:
     """One regular season. games: dicts with id, period, home, away, neutral,
     and hs / as_ / ot once final."""
     SIMS = 1500
+    GUIDE_SIMS = None  # runs for the cheering guide (pipeline/rooting.py); None for a sport without one
     SHAKE, SETTLE = 4.0, 10  # rating doubt in points of margin before any game, and the games that halve its variance
     PRIZES = {}  # outcome -> how much it counts next to making the playoffs
 
@@ -89,24 +91,36 @@ class Race:
         """{outcome: chance per team} from here."""
         return {k: v.mean(0) for k, v in self.base.items()}
 
-    def game(self, gid):
-        """{outcome: {team: (chance now, with a win, with a loss)}} for one game."""
+    def swing(self, gid):
+        """{outcome: (chance per team now, if the home team wins, if the road team wins)}
+        for one game: every team's chances, not just the two playing."""
         c = self.col[gid]
         H = self.H.copy()
         H[:, c] = 1 - H[:, c]
         flip = self.outcomes(H)
-        won = self.H[:, c] > 0.5
-        h, a = self.G[c]["home"], self.G[c]["away"]
-        out = {}
-        for k in self.base:
-            b, f = self.base[k], flip[k]
-            out[k] = {}
-            for t, mine in ((h, won), (a, ~won)):
-                i = self.ix[t]
-                win = np.where(mine, b[:, i], f[:, i]).mean()
-                lose = np.where(mine, f[:, i], b[:, i]).mean()
-                out[k][t] = (float(b[:, i].mean()), float(win), float(lose))
-        return out
+        won = (self.H[:, c] > 0.5)[:, None]
+        return {k: (b.mean(0), np.where(won, b, flip[k]).mean(0), np.where(won, flip[k], b).mean(0)) for k, b in self.base.items()}
+
+    def game(self, gid, swing=None):
+        """{outcome: {team: (chance now, with a win, with a loss)}} for one game."""
+        g = self.G[self.col[gid]]
+        h, a = self.ix[g["home"]], self.ix[g["away"]]
+        return {k: {g["home"]: (float(now[h]), float(home[h]), float(road[h])), g["away"]: (float(now[a]), float(road[a]), float(home[a]))}
+                for k, (now, home, road) in (swing or self.swing(gid)).items()}
+
+    def given(self, results, team, outcome):
+        """A team's chance of an outcome if these games ({id: home team wins}) go this way."""
+        H = self.H.copy()
+        for gid, home in results.items():
+            H[:, self.col[gid]] = float(home)
+        return float(self.outcomes(H)[outcome][:, self.ix[team]].mean())
+
+    def finer(self):
+        """The same season with enough runs to see games that barely matter to a team."""
+        r = copy.copy(self)
+        r.SIMS = self.GUIDE_SIMS
+        Race.__init__(r, self.G, self.teams, self.sd)
+        return r
 
     def wins(self, H):
         """Wins per run and team (ties count half)."""
@@ -118,6 +132,7 @@ class Race:
 
 
 class NBARace(Race):
+    GUIDE_SIMS = 8000
     SHAKE, SETTLE = 4.0, 20
     PRIZES = {"top6": 0.4, "seed1": 0.25}
 
@@ -150,6 +165,7 @@ class NBARace(Race):
 
 
 class NHLRace(Race):
+    GUIDE_SIMS = 6000
     SHAKE, SETTLE = 0.45, 20
     PRIZES = {"div": 0.3}
     OT = 0.23  # share of games that go past regulation
@@ -187,6 +203,7 @@ class NFLRace(Race):
     """Seven per conference, by the league's tiebreakers: head-to-head, division,
     common games, conference, strength of victory, strength of schedule. (The
     points-based ones after those are left to chance.)"""
+    GUIDE_SIMS = 4000
     SHAKE, SETTLE = 5.0, 6
     PRIZES = {"div": 0.4, "bye": 0.4}
 

@@ -9,6 +9,11 @@ through a sport registry.
 * **Top games**: above the scores, the three best games and the three with the
   biggest playoff implications, for games to come and for results
   (`pipeline/top_games.py`; playoff odds from `pipeline/races.py`).
+* **Cheering guide** (NFL, NBA, NHL): pick favorite teams on the scores page or
+  a team page, and see which side to pull for in each game and how far the
+  result moves your team's playoff, division or seeding chances
+  (`pipeline/rooting.py`, written to `rooting.json`). Favorites are kept in the
+  browser. Regular season only.
 * **Game page**: win probability chart, top 10 plays by EPA and by win
   probability swing, offensive / defensive / field position & penalties /
   turnover team stats, per-team splits, passing, rushing and receiving tables,

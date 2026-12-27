@@ -1,11 +1,14 @@
 import { esc, fmt, updatedText, shortName } from '../format.js';
 import { SPORTS } from '../sports/index.js';
 import { get, NotFound, badge, H, seasonOpts, seasonName, staleBanner } from '../ui.js';
+import { isFav } from '../favs.js';
+import { bindCheering, cheering, loadGuide } from './rooting.js';
 
 export async function board(ctx, season, week) {
   const { sport, S, app } = ctx;
-  const idx = await get(`data/${sport}/${season}/index.json`);
-  if (idx.days) return dayBoard(ctx, season, idx, week);
+  ctx.season = season;
+  const [idx, guide] = await Promise.all([get(`data/${sport}/${season}/index.json`), loadGuide(ctx, season)]);
+  if (idx.days) return dayBoard(ctx, season, idx, week, guide);
   if (week && !idx.weeks.some(w => w.week === week)) throw new NotFound('No games here', `The ${season} ${S.name} season has no games for that link.`);
   const wk = idx.weeks.find(w => w.week === week) || idx.weeks.find(w => w.week === idx.current_week) || idx.weeks[0];
   document.title = `${S.name} ${wk.label} · Box Score Lab`;
@@ -47,6 +50,7 @@ export async function board(ctx, season, week) {
       `<a href="${H.board(sport, season, w.week)}" ${w.week === wk.week ? 'aria-current="page"' : ''}>${esc(w.label.replace('Week ', 'Wk '))}</a>`).join('')}</nav>
   </section>
   ${staleBanner(idx.updated)}
+  ${cheering(ctx, guide, wk, wk.week, idx.teams, statusText)}
   ${topGames(sport, wk, idx.teams, ranks)}
   ${groups.map(([label, gs]) => `<section class="ggrp">${label ? `<h2 class="gh2">${esc(label)}</h2>` : ''}
     <div class="games">${gs.map(g => card(sport, g, idx.teams, ranks)).join('')}</div></section>`).join('')}
@@ -65,6 +69,7 @@ export async function board(ctx, season, week) {
   };
   if (conf_) { conf_.onchange = filter; filter(); }
   bindLeaders(app);
+  bindCheering(ctx, () => board(ctx, season, week));
   // another season: the same week there (bowls by name, since the number moves), if it has one
   document.getElementById('season').onchange = async e => {
     const y = +e.target.value, ws = (await get(`data/${sport}/${y}/index.json`).catch(() => null))?.weeks || [];
@@ -123,7 +128,7 @@ function bindLeaders(app) {
 }
 
 // Daily sports (NBA): one date at a time, with that day's top player-games.
-function dayBoard(ctx, season, idx, date) {
+function dayBoard(ctx, season, idx, date, guide) {
   const { sport, S, app } = ctx;
   const days = idx.days;
   const i0 = days.findIndex(d => d.date === date);
@@ -150,10 +155,12 @@ function dayBoard(ctx, season, idx, date) {
     ${step(i + 1, '›', 'Next day')}</div>
   </section>
   ${staleBanner(idx.updated)}
+  ${cheering(ctx, guide, day, day.date, idx.teams, statusText)}
   ${topGames(sport, day, idx.teams)}
   <section class="ggrp"><div class="games">${games.map(g => card(sport, g, idx.teams)).join('')}</div></section>
   ${day.leaders ? leaders(sport, season, day, idx.teams, `${day.short} Leaders`).replace('class="wl"', 'class="wl wide"') : finals ? '' : '<p class="note wl">Leaders appear here once games go final.</p>'}`;
   bindLeaders(app);
+  bindCheering(ctx, () => board(ctx, season, date));
   // another season: the same calendar day there, or the nearest one with games
   document.getElementById('season').onchange = async e => {
     const y = +e.target.value, ds = (await get(`data/${sport}/${y}/index.json`).catch(() => null))?.days || [];
@@ -221,7 +228,7 @@ export function card(sport, g, teams, ranks = {}) {
   const fin = g.status === 'final';
   const P = !fin && g.proj;
   const wp = t => P ? (t === g.home ? P.wp_h : 1 - P.wp_h) : null;
-  const nm = t => `<span class="nm">${ranks[t] ? `<span class="trk">${ranks[t]}</span>` : ''}<span class="ct">${esc(teams[t]?.city ?? (t === 'TBD' ? 'To be decided' : t))}</span> <span class="tn">${esc(teams[t]?.name ?? '')}</span></span>`;
+  const nm = t => `<span class="nm">${ranks[t] ? `<span class="trk">${ranks[t]}</span>` : ''}<span class="ct">${esc(teams[t]?.city ?? (t === 'TBD' ? 'To be decided' : t))}</span> <span class="tn">${esc(teams[t]?.name ?? '')}</span>${isFav(sport, t) ? ' <span class="fstar" title="Favorite team">★</span>' : ''}</span>`;
   const row = (t, s, o) => `<div class="row ${fin && s < o ? 'lose' : fin && s > o ? 'win' : ''}">${badge(t, teams)}${nm(t)}${P ? `<span class="wpc ${wp(t) >= 0.5 ? 'fav' : ''}">${Math.round(100 * wp(t))}%</span><span class="sc proj" title="Projected score">${(t === g.home ? P.h : P.a).toFixed(SPORTS[sport].projDec || 0)}</span>` : `<span class="sc">${s ?? ''}</span>`}</div>`;
   const bar = P ? `<div class="wpb" role="img" aria-label="Win chance: ${esc(g.away)} ${Math.round(100 * wp(g.away))}%, ${esc(g.home)} ${Math.round(100 * wp(g.home))}%"><i style="width:${(100 * wp(g.away)).toFixed(1)}%;background:${esc(teams[g.away]?.color || '#888')}"></i><i style="background:${esc(teams[g.home]?.color || '#444')}"></i></div>` : '';
   const href = g.stats ? H.game(sport, g.id) : g.preview ? H.preview(sport, g.id) : null;
