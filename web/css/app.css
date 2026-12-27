@@ -696,3 +696,36 @@ body.srch-open{overflow:hidden}
   .tgc:only-child{flex-basis:100%}
   .topg:has(.tgc + .tgc) .gh2::after{content:' · swipe for more';font-weight:400;text-transform:none;letter-spacing:0}
 }
+
+/* cheering guide: who to pull for, for each favorite team */
+.rgp{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.rgp select{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:7px 11px;min-height:42px;font:600 13px var(--sans);max-width:100%}
+.rg .rgt h3{display:flex;align-items:center;gap:8px}
+.rg .rgt h3 a{color:inherit;text-decoration:none}
+.rg .rgt h3 a:hover{text-decoration:underline}
+.rg h4{font:700 12px/1.2 var(--sans);color:var(--mute);margin:12px 0 0}
+.rgo{display:flex;flex-wrap:wrap;gap:3px 14px;margin:7px 0 0;font-size:13px}
+.rgo b{font-variant-numeric:tabular-nums}
+.rgr{margin:5px 0 4px;font-size:12.5px;color:var(--mute)}
+.rgt ul{list-style:none;margin:6px 0 0;padding:0}
+.tgc.rgt li{border-top:1px solid var(--line)}
+.tgc.rgt li>*{display:flex;align-items:flex-start;gap:9px;padding:9px 0}
+.tgc.rgt li>*::before{content:none}
+.rgm{flex:1;min-width:0;font-size:13.5px;line-height:1.35}
+.rgm>span{display:block}
+.rgt li>a:hover .rgm>span:first-child{text-decoration:underline}
+.rgx{margin-top:2px;font-size:12.5px}
+.rgx.dim{font-size:11.5px;color:var(--mute)}
+.rgn{flex:none;text-align:end;font-variant-numeric:tabular-nums;line-height:1.1}
+.rgn b{font-size:16px}
+.rgn small{display:block;font-size:11px;color:var(--mute)}
+.rgn.ok b{color:var(--hi)}
+.rgn.no b{color:var(--lo)}
+.rgt details{border-top:1px solid var(--line)}
+.rgt summary{padding:11px 0;font-size:12.5px;font-weight:600;cursor:pointer}
+.rgt details ul{margin:0}
+.fstar{color:#d99a00}
+.thd .favbtn{margin-top:9px;background:none;border-color:#5b6b85;color:#fff}
+.thd .favbtn[aria-pressed=true]{background:#fff;border-color:#fff;color:#0f1b2d}
+.rg .tgrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),580px))}
+@media(max-width:640px){.rg .gh2::after{content:none!important}.rg .tgrid{display:grid;overflow:visible}}

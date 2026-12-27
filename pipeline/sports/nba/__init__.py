@@ -586,7 +586,8 @@ def _top_games(idx, base, sched_by, stype, day_of, fit):
             w, t = (0.8, "Play-in · The winner takes the 8th seed, the loser is out") if "8th Seed" in n else \
                 (0.6, "Play-in · The winner takes the 7th seed") if "7th Place" in n else (0.4, "Play-in · The loser is out") if "9th Place" in n else (0.5, "Play-in game")
             post[g["id"]] = (w, t, t)
-    top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])])
+    guide = top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])])
+    write_json(os.path.join(base, "rooting.json"), guide)
 
 
 def _range(games):

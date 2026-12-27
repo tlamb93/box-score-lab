@@ -621,7 +621,8 @@ def _top_games(idx, base, sched, day_of, fit):
                            "ot": g["ot"]} for g in every if raw(g) not in rnd], sorted(TEAMS), fit.sd)
     rounds = {g["id"]: (rnd[raw(g)], NHL_ROUNDS.get(rnd[raw(g)], "Playoffs")) for g in every if raw(g) in rnd}
     post = top_games.series([g for g in every if g["id"] in rounds], rounds)
-    top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])])
+    guide = top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])])
+    write_json(os.path.join(base, "rooting.json"), guide)
 
 
 # --- players -------------------------------------------------------------------
