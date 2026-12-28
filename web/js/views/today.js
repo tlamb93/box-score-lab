@@ -1,7 +1,7 @@
 import { esc, updatedText } from '../format.js';
 import { get, H, staleBanner } from '../ui.js';
 import { SPORTS } from '../sports/index.js';
-import { card, when } from './board.js';
+import { card, tileLegend, when } from './board.js';
 
 // Eastern-time calendar date, the date the schedules use.
 const etDate = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
@@ -31,16 +31,17 @@ export async function today(ctx, manifest) {
       return `<div class="tday"><h3 class="sh"><a href="${boardHref(d)}">${esc(label)}</a><span class="dim"> · ${gs.length} game${gs.length === 1 ? '' : 's'}</span></h3>
         <div class="games">${gs.map(g => card(s.id, g, idx.teams, idx.rankings?.ranks)).join('')}</div></div>`;
     };
-    const parts = [];
+    const parts = [], shown = [...(recent ? on(recent) : []), ...tg];
     if (recent) parts.push(grid(recent, recent === yd ? 'Last night' : nice(recent)));
     if (tg.length) parts.push(grid(td, 'Today'));
     if (next) parts.push(`<p class="tnext">Next games: <a href="${boardHref(next)}">${esc(nice(next))} · ${on(next).length} game${on(next).length === 1 ? '' : 's'} ›</a></p>`);
     if (!parts.length) parts.push(`<p class="tnext"><a href="${H.board(s.id, season)}">${esc(SPORTS[s.id].name)} scores ›</a></p>`);
-    return { html: `<section class="tsport" id="t-${s.id}"><h2><a href="${H.board(s.id, season)}">${esc(SPORTS[s.id].name)}</a></h2>${parts.join('')}</section>`, idx };
+    return { html: `<section class="tsport" id="t-${s.id}"><h2><a href="${H.board(s.id, season)}">${esc(SPORTS[s.id].name)}</a></h2>${parts.join('')}</section>`, idx, key: tileLegend(s.id, shown) };
   });
   const upd = blocks.map(b => b.idx.updated).sort().at(-1);
   app.innerHTML = `
   <section class="hero"><h1>Today</h1><p>${esc(nice(td, { weekday: 'long', month: 'long', day: 'numeric' }))} · ${esc(updatedText(upd))}</p></section>
   ${staleBanner(blocks.map(b => b.idx.updated).sort()[0])}
+  ${blocks.find(b => b.key)?.key || ''}
   ${blocks.map(b => b.html).join('')}`;
 }

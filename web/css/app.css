@@ -540,6 +540,25 @@ body.srch-open{overflow:hidden}
 .wpb{display:flex;height:5px;border-radius:3px;overflow:hidden;margin:6px 0 2px;background:var(--line)}
 .wpb i{display:block;height:100%}
 .wpb i:last-child{flex:1}
+/* finished games: small deserved-to-win meter at the bottom of the card, away team on the left */
+.dsv{display:grid;grid-template-columns:4.6ch minmax(0,1fr) 4.6ch;align-items:center;gap:1px 5px;margin-top:6px;font-size:10px;line-height:1.2;color:var(--mute);font-variant-numeric:tabular-nums}
+.dsv small{grid-column:1/-1;text-align:center;font-size:9.5px}
+.dsv span:last-child{text-align:end}
+.dsv .up{color:var(--ink);font-weight:700}
+.dsv div{display:flex;gap:2px;height:5px;border-radius:3px;overflow:hidden}
+.dsv i{display:block;height:100%;box-shadow:inset 0 0 0 1px light-dark(transparent,rgba(255,255,255,.3))}
+.dsv i[style^="width:0%"]{display:none}
+/* tile colors for finished games, and their legend */
+.v-easy{--v:light-dark(#2e8b3d,#4fbf60)}
+.v-toss{--v:light-dark(#d9a400,#e8bd3a)}
+.v-stole{--v:light-dark(#cf3b32,#f0675d)}
+.game[class*=" v-"]{background:color-mix(in srgb,var(--v) 15%,var(--card));border-color:color-mix(in srgb,var(--v) 50%,var(--card))}
+.game[class*=" v-"] .meta{border-top-color:color-mix(in srgb,var(--v) 35%,var(--card))}
+.game[class*=" v-"] :is(.meta,.dsv,.lose){color:color-mix(in srgb,var(--ink) 72%,var(--card))}
+a.game[class*=" v-"]:hover{border-color:var(--v)}
+.vkey{display:flex;flex-wrap:wrap;gap:4px 16px;list-style:none;padding:0;margin:16px 0 8px;font-size:12px;color:var(--mute)}
+.vkey li{display:flex;align-items:center;gap:6px}
+.vkey li::before{content:'';flex:none;width:14px;height:14px;border-radius:4px;background:color-mix(in srgb,var(--v) 30%,var(--card));border:1px solid var(--v)}
 .ln{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--mute);margin-top:5px}
 .ln .lean{font-weight:700;color:var(--ink);background:color-mix(in srgb,var(--hi) 16%,var(--card));padding:1px 7px;border-radius:999px}
 .ln .lean.even{background:none;font-weight:500;color:var(--mute);padding:1px 0}
