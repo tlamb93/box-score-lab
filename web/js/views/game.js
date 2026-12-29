@@ -1,5 +1,6 @@
 import { esc, fmt, chip, ord } from '../format.js';
-import { pairTeams, get, NotFound, teamName, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw, formStrip, standLine, writeup, statChips, picker } from '../ui.js';
+import { pairTeams, get, NotFound, teamName, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw, deciderNotes, deciderSummary, formStrip, standLine, writeup, statChips, picker } from '../ui.js';
+import { gameDeciders } from '../deciders.js';
 import { options, explorer } from './fourth.js';
 import { spark, edgeBar } from '../collapse.js';
 
@@ -113,6 +114,15 @@ export async function game(ctx, id) {
     return `<span class="ci">${badge(to, T, 'sm')} <span class="dim">offense won</span> <b>${n} of ${o.length}</b> <span class="dim">spokes</span></span>`; };
   const FP = V.fp;
   const FS = V.fp_season && V.fp_season[a] && V.fp_season[h] ? V.fp_season : null;
+  // the red areas: the winner's fewest, biggest edges that cover the final margin
+  const DM = FP ? gameDeciders(sport, FP, g.score) : [];
+  const unit = S.unit || 'points';
+  const dsum = DM.reduce((x, m) => x + m.pts, 0), dmar = Math.abs(as - hs), dp = v => v.toFixed(unit === 'goals' ? 1 : 0);
+  const dnotes = FP && as !== hs ? deciderNotes(DM, [a, h], T, FP.offense.axes, { after: true, unit }) : [];
+  const dnote = !FP || as === hs ? '' : `<p class="note">Red marks what decided it: the biggest edges the ${esc(nm(as > hs ? a : h))} had once each spoke is turned into ${unit} (weights learned from real games), compared with an average game. ${!DM.length
+    ? 'They had none here: this one was settled by things the wheel doesn’t track.' : dsum >= dmar
+    ? `It takes only these to cover the ${dmar}-${unit.replace(/s$/, '')} margin.`
+    : `They add up to about ${dp(dsum)} of the ${dmar}-${unit.replace(/s$/, '')} margin; the rest came from smaller edges and things the wheel doesn’t track.`} A wide gap that isn’t red didn’t move the score as much.</p>`;
   const proeLine = FP ? FP.proe.map((v, k) => v == null ? '' : `${esc(nm(g.teams[k]))} ${fmt(v, 'signedpct1')}`).filter(Boolean).join(', ') : '';
 
   const fourth = g.fourth.length ? `<section class="card" id="fourth">
@@ -155,16 +165,17 @@ export async function game(ctx, id) {
   ${luck}
   ${FP ? `<section class="card" id="fingerprint">
     <h2>Percentile Fingerprint</h2>
-    <div class="csum">${spokes(FP.offense.values[0], FP.defense.values[1], a, h)}${spokes(FP.offense.values[1], FP.defense.values[0], h, a)}</div>
+    <div class="csum">${spokes(FP.offense.values[0], FP.defense.values[1], a, h)}${spokes(FP.offense.values[1], FP.defense.values[0], h, a)}${deciderSummary(DM, FP.offense.axes, true)}</div>
     ${FS ? `<div class="seg fpseg" role="tablist" aria-label="Fingerprint view"><button role="tab" aria-selected="true" aria-controls="fp-gm" id="t-fpgm">This game</button><button role="tab" aria-selected="false" aria-controls="fp-ss" id="t-fpss">Season</button></div>` : ''}
     <div id="fp-gm" role="tabpanel" aria-labelledby="t-fpgm">
-      ${fpMatchupHTML(a, h, T, 'fpg')}
+      ${fpMatchupHTML(a, h, T, 'fpg', dnotes)}
+      ${dnote}
       ${proeLine ? `<p class="note">Pass rate over expected: ${proeLine}.</p>` : ''}
       <p class="note">How each offense played in this game, laid over the defense across from it (dashed). Every spoke is a percentile against all ${esc(pool)}, and further out is better for that unit (on defense, further out means allowing less). An offense and the defense it faced share the same plays, so the two shapes ${S.id === 'nba' ? 'roughly ' : ''}mirror each other around the dashed middle ring: whichever reaches further won that spoke.</p>
     </div>
     ${FS ? `<div id="fp-ss" role="tabpanel" aria-labelledby="t-fpss" hidden>
       ${fpMatchupHTML(a, h, T, 'fps')}
-      <p class="note">Each team's season through ${esc(g.week_label)}, this game included: each offense laid over the other team's defense (dashed). Where the solid shape reaches past the dashed one the offense has the edge; where the dashed one reaches further the defense does. Ranks are among all teams${neutral ? ', neutral situations' : ''}.</p>
+      <p class="note">Each team's season through ${esc(g.week_label)}, this game included: each offense laid over the other team's defense (dashed). Where the solid shape reaches past the dashed one the offense has the edge; where the dashed one reaches further the defense does. Ranks are among all teams${neutral ? ', neutral situations' : ''}.${DM.length ? ' Red marks the same factors that decided this game, so you can see whether the season numbers saw them coming.' : ''}</p>
     </div>` : ''}
     ${fpLegend(S)}
   </section>` : ''}
@@ -187,8 +198,8 @@ export async function game(ctx, id) {
   if (g.wp?.length) liveChart(document.getElementById('wpc'), (el, w) => drawWP(el, w, { pts: g.wp, home: h, away: a, teams: T, marks: g.top.wp.slice(0, 3), periods: g.periods || S.periods }));
   if (FP) {
     const one = k => ({ offense: { axes: FP.offense.axes, values: [FP.offense.values[k]] }, defense: { axes: FP.defense.axes, values: [FP.defense.values[k]] } });
-    fpMatchupDraw(a, h, T, { [a]: one(0), [h]: one(1) }, S.fpGroups, 'fpg');
-    if (FS) fpMatchupDraw(a, h, T, FS, S.fpGroups, 'fps');
+    fpMatchupDraw(a, h, T, { [a]: one(0), [h]: one(1) }, S.fpGroups, 'fpg', DM, 'Decided the game');
+    if (FS) fpMatchupDraw(a, h, T, FS, S.fpGroups, 'fps', DM, 'Decided the game');
   }
   if (g.fourth.length) {
     const model = await get(`data/${sport}/${season}/fourth_model.json`).catch(() => null);

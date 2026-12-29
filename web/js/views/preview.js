@@ -1,5 +1,6 @@
 import { esc, fmt, chip } from '../format.js';
-import { pairTeams, get, teamLogs, NotFound, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, formStrip, standLine, writeup, picker } from '../ui.js';
+import { pairTeams, get, teamLogs, NotFound, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, deciderNotes, deciderSummary, formStrip, standLine, writeup, picker } from '../ui.js';
+import { previewDeciders } from '../deciders.js';
 import { line } from './board.js';
 import { pills, res } from '../collapse.js';
 import { weatherStrip, schemeCard } from './scheme.js';
@@ -45,6 +46,7 @@ export async function preview(ctx, id) {
   };
 
   const fps = Object.fromEntries([a, h].map(t => { const f = data.teams[t]?.fp; return [t, f?.[state.neutral && f?.neutral ? 'neutral' : 'all']]; }));
+  const DM = fps[a] && fps[h] ? previewDeciders(sport, fps, a, h) : [];
   const PV = pvs[id];
   const prediction = PV?.pred ? predictCard(PV.pred, pvs._model, { a, h, T, S, g, row }) : '';
   const scout = t => `<div><h3 class="sh">${badge(t, T, 'sm')} ${esc(T[t]?.name)}</h3>
@@ -66,9 +68,9 @@ export async function preview(ctx, id) {
   ${prediction}
   ${fps[a] && fps[h] ? `<section class="card" id="fingerprint"><h2>Fingerprint Matchups</h2>
     <div class="csum">${[[a, h], [h, a]].map(([o, d]) => { const ov = fps[o].offense.values[0], dv = fps[d].defense.values[0];
-      return `<span class="ci">${badge(o, T, 'sm')} <span class="dim">offense ahead on</span> <b>${ov.filter((v, i) => v != null && dv[i] != null && v > dv[i]).length} of ${ov.length}</b> <span class="dim">spokes</span></span>`; }).join('')}</div>
-    ${fpMatchupHTML(a, h, T, 'pfm')}
-    <div><p class="note">Each team's season through ${esc(data.through)}: each offense laid over the defense it faces (dashed). Every spoke pairs an offensive stat with the defense's answer to it, and further out is better for both, so where the solid shape reaches past the dashed one the offense has the edge, and where the dashed one reaches further the defense does. Ranks are among all teams${state.neutral ? ', neutral situations' : ''}.</p></div>
+      return `<span class="ci">${badge(o, T, 'sm')} <span class="dim">offense ahead on</span> <b>${ov.filter((v, i) => v != null && dv[i] != null && v > dv[i]).length} of ${ov.length}</b> <span class="dim">spokes</span></span>`; }).join('')}${deciderSummary(DM, fps[a].offense.axes)}</div>
+    ${fpMatchupHTML(a, h, T, 'pfm', deciderNotes(DM, [a, h], T, fps[a].offense.axes))}
+    <div><p class="note">Red marks what could decide the game, not just the widest gaps. Each spoke is weighed by how many ${S.unit || 'points'} it has been worth in real games, then marked if one side should win it or if both units are strong there and one has to give.</p><p class="note">Each team's season through ${esc(data.through)}: each offense laid over the defense it faces (dashed). Every spoke pairs an offensive stat with the defense's answer to it, and further out is better for both, so where the solid shape reaches past the dashed one the offense has the edge, and where the dashed one reaches further the defense does. Ranks are among all teams${state.neutral ? ', neutral situations' : ''}.</p></div>
     ${fpLegend(S)}</section>` : ''}
   ${scouting}
   ${schemeCard(scheme, a, h, T, sport)}
@@ -80,7 +82,7 @@ export async function preview(ctx, id) {
       <div class="two">${form(a)}${form(h)}</div><p class="note">${esc(S.rateText || 'EPA per play')}: offense, defense allowed, and net (offense minus defense).</p></section>
     <section class="card"><h2>Key Players</h2><div class="two">${key(a)}${key(h)}</div><p class="note">${esc(S.keyNote)}</p></section>
   </div>`;
-  if (fps[a] && fps[h]) fpMatchupDraw(a, h, T, fps, S.fpGroups, 'pfm');
+  if (fps[a] && fps[h]) fpMatchupDraw(a, h, T, fps, S.fpGroups, 'pfm', DM, 'Could decide the game');
   bindToolbar(() => preview(ctx, id));
 }
 

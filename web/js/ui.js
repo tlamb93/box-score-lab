@@ -285,7 +285,10 @@ export function skeleton(kind = 'page') {
 
 /* ---------- percentile fingerprint (radar) ---------- */
 // series: [{name, color, values:[0-100 or null]}], axes: [labels]
-export function drawRadar(el, w, { axes, series, groups = [] }) {
+// zones: {spokes: [i], label}: spokes to mark in red. Each run of neighbouring
+// spokes becomes one polygon (never all of them) around the ground between the first two series there.
+let zoneId = 0;
+export function drawRadar(el, w, { axes, series, groups = [], zones = null }) {
   const h = Math.min(w, 380);
   const n = axes.length;
   const ang = i => -Math.PI / 2 + (i / n) * Math.PI * 2;
@@ -305,17 +308,45 @@ export function drawRadar(el, w, { axes, series, groups = [] }) {
     const p0 = [cx + Math.cos(a0) * R, cy + Math.sin(a0) * R], p1 = [cx + Math.cos(a1) * R, cy + Math.sin(a1) * R];
     return `<path d="M${cx},${cy}L${p0[0].toFixed(1)},${p0[1].toFixed(1)}A${R},${R} 0 0 1 ${p1[0].toFixed(1)},${p1[1].toFixed(1)}Z" fill="${g.color}" fill-opacity=".09"/>`;
   };
-  el.innerHTML = `<svg xmlns="${NS}" width="${w}" height="${h}" role="img" aria-label="Percentile fingerprint">
+  const marked = new Set(zones?.spokes || []);
+  // how far out a shape's straight edge is at a fractional spoke position
+  const edgeR = (vals, t) => {
+    const i = Math.floor(t), at = j => Math.max(0.5, vals[(j % n + n) % n] ?? 50), A = at(i), B = at(i + 1), st = 2 * Math.PI / n, th = (t - i) * st;
+    return A * B * Math.sin(st) / (A * Math.sin(th) + B * Math.sin(st - th));
+  };
+  const zone = run => {
+    const PAD = 7, MIN = 20, out = [], inn = [];
+    for (let t = run[0] - 0.5; t <= run[1] + 0.501; t += 0.125) {
+      const r = series.slice(0, 2).map(s => edgeR(s.values, t));
+      let lo = Math.max(2, Math.min(...r) - PAD);
+      // across a bridged spoke, no notch cut into the area
+      const b = Math.floor(t), y = marked.has((b % n + n) % n) ? b + 1 : b;
+      if (t > run[0] && t < run[1] && !marked.has((y % n + n) % n)) lo = Math.min(lo, Math.max(2, Math.max(...[y - 1, y + 1].map(i => Math.min(...series.slice(0, 2).map(s => edgeR(s.values, i))))) - PAD));
+      const hi = Math.min(102, Math.max(Math.max(...r) + PAD, lo + MIN));
+      out.push(pt(t, hi)); inn.push(pt(t, lo));
+    }
+    return [...out, ...inn.reverse()].map(p => p.map(x => x.toFixed(1)).join(',')).join(' ');
+  };
+  // two marked spokes of the same group with one between them make one area, if the same side leads on all three
+  const area = new Set(marked), lead = i => Math.sign((series[0].values[i] ?? 50) - (series[1].values[i] ?? 50));
+  for (const { spokes: [x, y, z] } of groups) if (marked.has(x) && marked.has(z) && lead(x) === lead(y) && lead(y) === lead(z)) area.add(y);
+  const runs = [];
+  for (const i of area) if (!area.has((i - 1 + n) % n)) { let j = i; while (area.has((j + 1) % n)) j++; runs.push([i, j]); }
+  const hid = 'dz' + (runs.length ? ++zoneId : 0);
+  const zoneSVG = runs.length ? `<defs><pattern id="${hid}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" class="dzh"/></pattern></defs>
+    ${runs.map(r => { const p = zone(r); return `<g class="dz"><polygon points="${p}" class="dzo"/><polygon points="${p}" class="dzf"/><polygon points="${p}" class="dzs" fill="url(#${hid})"/></g>`; }).join('')}` : '';
+  el.innerHTML = `<svg xmlns="${NS}" width="${w}" height="${h}" role="img" aria-label="Percentile fingerprint${runs.length ? `. ${esc(zones.label)}: ${esc([...marked].map(i => axes[i]).join(', '))}` : ''}">
     ${groups.map(wedge).join('')}
     ${[25, 50, 75, 100].map(v => `<polygon points="${ring(v)}" class="grid ${v === 50 ? 'mid' : ''}" fill="none"/>`).join('')}
     ${axes.map((a, i) => { const [x, y] = pt(i, 100); const L = lines(a);
       const c = Math.cos(ang(i)), sn = Math.sin(ang(i));
       const d = R + 8 + Math.abs(c) * halfW(a) + Math.abs(sn) * (L.length * LH) / 2;
       const lx = cx + c * d, ly = cy + sn * d - (L.length - 1) * LH / 2 + 4;
-      const col = colorOf(i) ? ` style="fill:${colorOf(i)};font-weight:600"` : '';
+      const col = marked.has(i) ? ' style="fill:var(--dz);font-weight:800"' : colorOf(i) ? ` style="fill:${colorOf(i)};font-weight:600"` : '';
       return `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" class="grid"/><text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" class="ax" text-anchor="middle"${col}>${L.map((l, k) => `<tspan x="${lx.toFixed(1)}" dy="${k ? LH : 0}">${esc(l)}</tspan>`).join('')}</text>`; }).join('')}
-    ${series.map(s => `<polygon points="${s.values.map((v, i) => pt(i, v ?? 50).map(x => x.toFixed(1)).join(',')).join(' ')}" fill="${s.color}" fill-opacity="${s.dash ? '.1' : '.2'}" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round"${s.dash ? ' stroke-dasharray="7 4"' : ''}/>
-      ${s.values.map((v, i) => { const [x, y] = pt(i, v ?? 50); return `<${s.dash ? 'rect' : 'circle'} ${s.dash ? `x="${x - 3.5}" y="${y - 3.5}" width="7" height="7"` : `cx="${x}" cy="${y}" r="3.5"`} fill="${s.color}"><title>${esc(s.name)} ${esc(s.labels?.[i] ?? axes[i])}: ${v == null ? 'n/a' : ord(Math.round(v)) + ' percentile'}</title></${s.dash ? 'rect' : 'circle'}>`; }).join('')}`).join('')}
+    ${series.map(s => `<polygon points="${s.values.map((v, i) => pt(i, v ?? 50).map(x => x.toFixed(1)).join(',')).join(' ')}" fill="${s.color}" fill-opacity="${s.dash ? '.1' : '.2'}" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round"${s.dash ? ' stroke-dasharray="7 4"' : ''}/>`).join('')}
+    ${zoneSVG}
+    ${series.map(s => s.values.map((v, i) => { const [x, y] = pt(i, v ?? 50); return `<${s.dash ? 'rect' : 'circle'} ${s.dash ? `x="${x - 3.5}" y="${y - 3.5}" width="7" height="7"` : `cx="${x}" cy="${y}" r="3.5"`} fill="${s.color}"><title>${esc(s.name)} ${esc(s.labels?.[i] ?? axes[i])}: ${v == null ? 'n/a' : ord(Math.round(v)) + ' percentile'}</title></${s.dash ? 'rect' : 'circle'}>`; }).join('')).join('')}
   </svg>`;
 }
 
@@ -451,22 +482,45 @@ export function enableSorting(root = document) {
    Each spoke pairs an offensive stat with the defense's answer to it, and
    further out is better for both units, so wherever one shape reaches past
    the other, that unit has the edge. */
-export function fpMatchupHTML(a, h, T, prefix) {
+export function fpMatchupHTML(a, h, T, prefix, notes = []) {
   const nm = t => T[t]?.name || t;
   const key = (t, dash, label) => `<span class="mk"><svg width="22" height="10" aria-hidden="true"><line x1="1" y1="5" x2="21" y2="5" stroke="${esc(T[t]?.color || '#666')}" stroke-width="3"${dash ? ' stroke-dasharray="5 3"' : ''}/></svg>${esc(nm(t))} ${label}</span>`;
   return `<div class="fp2">${[[a, h], [h, a]].map(([o, d], k) => `<div><h3 class="sh">${esc(nm(o))} offense vs ${esc(nm(d))} defense</h3>
-    <p class="mkeys">${key(o, false, 'offense')}${key(d, true, 'defense')}</p><div class="chart" id="${prefix}${k}"></div></div>`).join('')}</div>`;
+    <p class="mkeys">${key(o, false, 'offense')}${key(d, true, 'defense')}</p><div class="chart" id="${prefix}${k}"></div>${notes[k] ? `<p class="dzn">${notes[k].includes('dzt') ? '<i aria-hidden="true"></i>' : ''}<span>${notes[k]}</span></p>` : ''}</div>`).join('')}</div>`;
 }
-export function fpMatchupDraw(a, h, T, fps, groups, prefix) {
+export function fpMatchupDraw(a, h, T, fps, groups, prefix, marks = [], label = '') {
   const col = t => T[t]?.color || '#666';
   [[a, h], [h, a]].forEach(([o, d], k) => {
     const O = fps[o]?.offense, D = fps[d]?.defense;
     if (!O || !D) return;
     liveChart(document.getElementById(prefix + k), (el, w) => drawRadar(el, w, {
-      axes: O.axes, groups,
+      axes: O.axes, groups, zones: { spokes: marks.filter(m => m.k === k).map(m => m.i), label },
       series: [{ name: `${T[d]?.name || d} defense`, color: col(d), values: D.values[0], labels: D.axes, dash: true },
                { name: `${T[o]?.name || o} offense`, color: col(o), values: O.values[0] }],
     }));
+  });
+}
+
+/* What the red areas say, one line per chart. marks come from deciders.js,
+   teams is [away, home], and the spoke names are the ones printed on the chart. */
+const listed = xs => xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1];
+// the two biggest, for the folded card's summary line
+export const deciderSummary = (marks, axes, after) => marks.length ? `<span class="ci"><span class="dzt">${after ? 'Decided by' : 'Could decide it'}:</span> <b>${listed([...new Set(marks.map(m => esc(axes[m.i])))].slice(0, 2))}</b></span>` : '';
+export function deciderNotes(marks, teams, T, axes, { after = false, unit = 'points' } = {}) {
+  const nm = t => esc(T[t]?.name || t);
+  return [0, 1].map(k => {
+    const mine = marks.filter(m => m.k === k), ax = xs => `<b>${listed(xs.map(m => esc(axes[m.i])))}</b>`;
+    if (!mine.length) return after ? 'Nothing here was needed to explain the result.' : 'Nothing here stands out as a likely decider.';
+    const who = s => `the ${nm(teams[s])} ${s === k ? 'offense' : 'defense'}`;
+    if (after) {
+      const v = mine.reduce((x, m) => x + m.pts, 0);
+      return `<b class="dzt">Decided it:</b> ${ax(mine)}. ${who(mine[0].team).replace('the', 'The')} won ${mine.length > 1 ? 'these' : 'this'}, worth about ${unit === 'goals' ? v.toFixed(1) + ' goals' : v < 1.5 ? 'a point' : Math.round(v) + ' ' + unit}.`;
+    }
+    const parts = [k, 1 - k].map(s => mine.filter(m => !m.clash && m.team === s)).filter(x => x.length)
+      .map(x => `${ax(x)} ${x.length > 1 ? 'lean' : 'leans'} toward ${who(x[0].team)}`);
+    const cl = mine.filter(m => m.clash);
+    if (cl.length) parts.push(`${ax(cl)} ${cl.length > 1 ? 'are' : 'is'} strength against strength`);
+    return `<b class="dzt">Could decide it:</b> ${parts.join('; ')}.`;
   });
 }
 
