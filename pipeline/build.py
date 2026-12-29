@@ -14,6 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 ROOT = os.path.dirname(HERE)
 
+from common import write_json  # noqa: E402
 from sports import SPORTS, get  # noqa: E402
 
 
@@ -32,6 +33,32 @@ def compress(folder):
                 os.remove(p)
 
 
+def add_deserved(folder):
+    """Copy each finished game's luck-meter win chance (away team first) from
+    its game file into the season index, for the small meter on score cards."""
+    index = os.path.join(folder, "index.json")
+    games_dir = os.path.join(folder, "games")
+    if not (os.path.exists(index) and os.path.isdir(games_dir)):
+        return
+    deserved = {}
+    for f in os.listdir(games_dir):
+        if not f.endswith(".json"):
+            continue
+        with open(os.path.join(games_dir, f)) as fh:
+            d = json.load(fh)
+        # one game per file, or a week's games by id
+        for g in [d] if "teams" in d and "id" in d else d.values():
+            if g.get("luck"):
+                deserved[g["id"]] = g["luck"]["win_prob"]
+    with open(index) as fh:
+        idx = json.load(fh)
+    for period in idx.get("days") or idx.get("weeks") or []:
+        for g in period["games"]:
+            if g["status"] == "final" and g["id"] in deserved:
+                g["deserved"] = deserved[g["id"]]
+    write_json(index, idx)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("sport", choices=list(SPORTS))
@@ -44,6 +71,7 @@ def main():
     mod = get(args.sport)
     for season in args.season:
         mod.build(season, args.out, args.cache, refresh=args.refresh)
+        add_deserved(os.path.join(args.out, args.sport, str(season)))
         compress(os.path.join(args.out, args.sport, str(season)))
 
     # Manifest of every sport and season that has been built.

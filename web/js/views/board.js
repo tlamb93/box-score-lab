@@ -52,6 +52,7 @@ export async function board(ctx, season, week) {
   ${staleBanner(idx.updated)}
   ${cheering(ctx, guide, wk, wk.week, idx.teams, statusText)}
   ${topGames(sport, wk, idx.teams, ranks)}
+  ${tileLegend(sport, wk.games)}
   ${groups.map(([label, gs]) => `<section class="ggrp">${label ? `<h2 class="gh2">${esc(label)}</h2>` : ''}
     <div class="games">${gs.map(g => card(sport, g, idx.teams, ranks)).join('')}</div></section>`).join('')}
   ${rankedPoll && confs.length ? `<p class="note">Ranks are the latest ${esc(idx.rankings.headline || rankedPoll + ' rankings')}.</p>` : ''}
@@ -157,6 +158,7 @@ function dayBoard(ctx, season, idx, date, guide) {
   ${staleBanner(idx.updated)}
   ${cheering(ctx, guide, day, day.date, idx.teams, statusText)}
   ${topGames(sport, day, idx.teams)}
+  ${tileLegend(sport, games)}
   <section class="ggrp"><div class="games">${games.map(g => card(sport, g, idx.teams)).join('')}</div></section>
   ${day.leaders ? leaders(sport, season, day, idx.teams, `${day.short} Leaders`).replace('class="wl"', 'class="wl wide"') : finals ? '' : '<p class="note wl">Leaders appear here once games go final.</p>'}`;
   bindLeaders(app);
@@ -224,6 +226,35 @@ function lean(g) {
   return `<div class="ln" title="Line ${esc(lineTxt)}; model ${esc(model)}"><span>Line ${esc(lineTxt)}</span>${pick ? `<span class="lean">Model leans ${esc(pick)}</span>` : '<span class="lean even">Model agrees</span>'}</div>`;
 }
 
+// Each team's deserved-to-win share as shown, away first; the two always add to 100.
+const shares = g => { const a = Math.round(100 * g.deserved[0]); return [a, 100 - a]; };
+
+// Tile colours for finished games, from the winner's deserved-to-win share.
+// A lopsided score is never a toss-up: it goes to whichever side of 50% it fell on.
+const LOPSIDED = { nfl: 17, cfb: 21, nba: 20, nhl: 4 };
+const VERDICTS = [['easy', 'Blowout, easily deserved to win'], ['toss', 'Great game, toss up'], ['stole', 'Winner didn’t deserve to win']];
+function verdict(sport, g) {
+  if (g.status !== 'final' || !g.deserved) return '';
+  const m = g.away_score - g.home_score;
+  if (!m) return 'toss';
+  const w = shares(g)[m > 0 ? 0 : 1];
+  if (Math.abs(m) >= LOPSIDED[sport]) return w >= 50 ? 'easy' : 'stole';
+  return w >= 70 ? 'easy' : w >= 40 ? 'toss' : 'stole';
+}
+export function tileLegend(sport, games) {
+  return games.some(g => verdict(sport, g)) ? `<ul class="vkey" aria-label="Tile colors">${VERDICTS.map(([k, l]) => `<li class="v-${k}">${l}</li>`).join('')}</ul>` : '';
+}
+
+// Finished games: the luck meter in small, each team's share of games played like this one.
+function deserved(sport, g, teams) {
+  if (g.status !== 'final' || !g.deserved) return '';
+  const [a, h] = shares(g);
+  const seg = (t, w) => `<i style="width:${w}%;background:${esc(teams[t]?.color || '#666')}"></i>`;
+  const label = VERDICTS.find(([k]) => k === verdict(sport, g))[1];
+  return `<div class="dsv" role="img" aria-label="Deserved to win: ${esc(g.away)} ${a}%, ${esc(g.home)} ${h}%. ${label}"><small>Deserved to win</small>
+    <span class="${a > h ? 'up' : ''}">${a}%</span><div>${seg(g.away, a)}${seg(g.home, h)}</div><span class="${h > a ? 'up' : ''}">${h}%</span></div>`;
+}
+
 export function card(sport, g, teams, ranks = {}) {
   const fin = g.status === 'final';
   const P = !fin && g.proj;
@@ -236,8 +267,9 @@ export function card(sport, g, teams, ranks = {}) {
   const bowl = g.bowl ? `<div class="bowl">${esc(g.bowl.replace('College Football Playoff', 'CFP'))}</div>` : '';
   const top = bowl || P ? `<div class="ctop">${bowl}${P ? '<span class="pjl">Projected</span>' : ''}</div>` : '';
   const body = `${top}${row(g.away, g.away_score, g.home_score)}${row(g.home, g.home_score, g.away_score)}${bar}${lean(g)}
-    <div class="meta"><span class="${fin ? 'fin' : ''}">${esc(statusText(g))}</span><span>${more}</span></div>`;
-  const cls = `game ${sport}${P ? ' sched' : ''}`;
+    <div class="meta"><span class="${fin ? 'fin' : ''}">${esc(statusText(g))}</span><span>${more}</span></div>${deserved(sport, g, teams)}`;
+  const v = verdict(sport, g);
+  const cls = `game ${sport}${P ? ' sched' : ''}${v ? ` v-${v}` : ''}`;
   return href ? `<a class="${cls}" href="${href}" data-g="${esc(g.id)}">${body}</a>` : `<div class="${cls}" data-g="${esc(g.id)}">${body}</div>`;
 }
 
