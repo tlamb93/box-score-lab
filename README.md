@@ -32,6 +32,11 @@ through a sport registry.
 * **Fingerprints**: twelve spokes, the same for offense and defense, so the
   shape shows identity: passing on the right, running on the left, big plays
   at the top, third down / turnovers / red zone at the bottom.
+* **Red deciding areas** on the matchup fingerprints: on previews, the spokes
+  that could decide the game; on finished games, the winner's fewest edges that
+  cover the final margin. Picked by points, not by the widest gap
+  (`web/js/deciders.js`; weights in `web/js/fpweights.js`, refit with
+  `tools/fit_deciders.py`, checked with `tools/check_deciders.mjs`).
 * **Scouting reports** on team pages: offensive and defensive identity,
   strengths, weaknesses, how to beat the team, and its five best and five
   toughest matchups (unit vs. unit, half quality and half style fit).
