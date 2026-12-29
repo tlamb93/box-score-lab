@@ -9,7 +9,8 @@ through a sport registry.
 * **Deserved to win**: a small meter at the bottom of every finished game's
   card, with each team's share of games played like that one. It is the luck
   meter's number, copied into `index.json` by `pipeline/build.py`. The tile's color comes from
-  the winner's share: easily deserved, toss-up, or didn't deserve it.
+  the winner's share: easily deserved, toss-up, or didn't
+  deserve it (yellow blended into red when the game was close).
 * **Top games**: above the scores, the three best games and the three with the
   biggest playoff implications, for games to come and for results
   (`pipeline/top_games.py`; playoff odds from `pipeline/races.py`).
