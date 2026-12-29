@@ -232,14 +232,17 @@ const shares = g => { const a = Math.round(100 * g.deserved[0]); return [a, 100 
 // Tile colours for finished games, from the winner's deserved-to-win share.
 // A lopsided score is never a toss-up: it goes to whichever side of 50% it fell on.
 const LOPSIDED = { nfl: 17, cfb: 21, nba: 20, nhl: 4 };
-const VERDICTS = [['easy', 'Blowout, easily deserved to win'], ['toss', 'Great game, toss up'], ['stole', 'Winner didn’t deserve to win']];
+// A good game: within one score in football, 6 points in the NBA, a goal in the NHL, or any overtime.
+const CLOSE = { nfl: 8, cfb: 8, nba: 6, nhl: 1 };
+const VERDICTS = [['easy', 'Blowout, easily deserved to win'], ['toss', 'Great game, toss up'], ['mix', 'Good game, but winner didn’t deserve it'], ['stole', 'Winner didn’t deserve to win']];
 function verdict(sport, g) {
   if (g.status !== 'final' || !g.deserved) return '';
   const m = g.away_score - g.home_score;
   if (!m) return 'toss';
   const w = shares(g)[m > 0 ? 0 : 1];
   if (Math.abs(m) >= LOPSIDED[sport]) return w >= 50 ? 'easy' : 'stole';
-  return w >= 70 ? 'easy' : w >= 40 ? 'toss' : 'stole';
+  if (w >= 40) return w >= 70 ? 'easy' : 'toss';
+  return g.ot || g.so || Math.abs(m) <= CLOSE[sport] ? 'mix' : 'stole';
 }
 export function tileLegend(sport, games) {
   return games.some(g => verdict(sport, g)) ? `<ul class="vkey" aria-label="Tile colors">${VERDICTS.map(([k, l]) => `<li class="v-${k}">${l}</li>`).join('')}</ul>` : '';
