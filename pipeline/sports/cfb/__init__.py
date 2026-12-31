@@ -400,7 +400,7 @@ def _top_games(idx, base, S, fit, conf, fbs, last_reg, behind):
             lost = idx["teams"][g["away"] if g["home_score"] > g["away_score"] else g["home"]]["city"]
             after = f"{won} {rnd[3]}, {lost} out" if rnd[3] else f"{won} won the national title"
         post[g["id"]] = (rnd[1], before, after)
-    top_games.annotate(idx, base, fit, race, post, behind=behind)
+    top_games.annotate(idx, base, fit, race, post, behind=behind, quality=top_games.epa_quality(base))
 
 
 RANK_URL = "https://site.api.espn.com/apis/site/v2/sports/football/college-football/rankings"

@@ -8,8 +8,9 @@
 three long, best first. An entry is {"id", "why"} or, for playoff races,
 {"id", "lines": [{"t": team, "text"}]}.
 
-Best games to come: how good the two teams are (by the score model's ratings,
-with the weaker team counting more) and how even the game looks. Best results:
+Best games to come: how good the two teams have been this season, by one number
+per league (net rating in the NBA, 5-on-5 xG% for minus against in the NHL, EPA
+per play for minus allowed in football), the weaker team counting double. Best results:
 how much the win chance moved, how open the ending was, how unlikely the
 winner once looked, and how good the teams were coming in.
 
@@ -32,6 +33,30 @@ MIN_STAKE = 0.02  # a game that moves nobody's chances by this much isn't listed
 # What a score model was fit on, so it can be refit as of an earlier date.
 # played: finished games with period, home, away, hs, as_, neutral
 Fit = namedtuple("Fit", "played prior lam half group pool sd")
+
+# The number games to come are ranked by. value: team -> this season's figure
+# (higher is better); label: its name; show: a figure -> text
+Quality = namedtuple("Quality", "value label show")
+
+
+def signed(v, d, unit=""):
+    s = f"{abs(v):.{d}f}"
+    return ("" if float(s) == 0 else "+" if v > 0 else "\u2212") + s + unit
+
+
+def epa_quality(base):
+    """EPA per play minus EPA per play allowed, from the numbers on the Teams page."""
+    path = os.path.join(base, "teams.json")
+    if not os.path.exists(path):
+        return None
+    with open(path) as fh:
+        teams = json.load(fh)["teams"]
+
+    def cell(t, title):
+        return next((r["cell"]["v"] for s in t["sections"]["all"] if s["title"] == title for r in s["rows"] if r["key"] == "epa_play"), None)
+
+    both = {t: (cell(d, "Offense"), cell(d, "Defense")) for t, d in teams.items()}
+    return Quality({t: o - d for t, (o, d) in both.items() if o is not None and d is not None}, "EPA/play differential", lambda v: signed(v, 2))
 
 # what a chance is for
 WORDS = {"in": "Playoffs", "div": "Division title", "bye": "First-round bye", "top6": "Skipping the play-in", "seed1": "First in the conference"}
@@ -64,12 +89,6 @@ class Ratings:
         """0-1: how good a pairing this is; the weaker team counts more."""
         s = sorted(math.exp(-(self.rank[t] - 1) / self.fall) if t in self.rank else 0.0 for t in (g["home"], g["away"]))
         return 0.6 * s[0] + 0.4 * s[1]
-
-    def home_wp(self, g):
-        if g.get("proj"):
-            return g["proj"]["wp_h"]
-        h, a, _ = self.model.predict(g["home"], g["away"], bool(g.get("neutral")))
-        return predict._phi((h - a) / self.sd)
 
     def pairing(self, g):
         r = sorted(self.rank[t] for t in (g["home"], g["away"]) if t in self.rank)
@@ -113,17 +132,15 @@ def _dramas(base, games, jumbled=False):
     return out
 
 
-def _best_next(games, R):
+def _best_next(games, quality):
     rows = []
     for g in games:
-        s = R.strength(g)
-        if not s:
+        two = [(quality.value[t], t) for t in (g["away"], g["home"]) if t in quality.value]
+        if len(two) < 2:  # a team without numbers yet, or an FCS opponent
             continue
-        w = R.home_wp(g)
-        fav, p = (g["home"], w) if w >= 0.5 else (g["away"], 1 - w)
-        p = round(100 * p)
-        why = [R.pairing(g), "a coin flip" if p <= 52 else f"{fav} {p}% to win"]
-        rows.append((0.65 * s + 0.35 * (1 - abs(2 * w - 1)), g["id"], " · ".join(x for x in why if x)))
+        worse, better = sorted(v for v, _ in two)
+        why = f"{quality.label}: " + ", ".join(f"{t} {quality.show(v)}" for v, t in two)
+        rows.append(((2 * worse + better) / 3, g["id"], why))
     return [{"id": i, "why": w} for _, i, w in sorted(rows, key=lambda r: (-r[0], r[1]))[:TOP]]
 
 
@@ -201,11 +218,12 @@ def _knockout(games, R, post):
     return [{"id": i, "lines": [{"t": None, "text": t}]} for _, _, i, t in sorted(rows, key=lambda r: (-r[0], -r[1], r[2]))[:TOP]]
 
 
-def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, behind=None):
+def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, behind=None, quality=None):
     """idx: a season's index.json as a dict (changed in place). race: a
     races.Race or None. post: see _knockout. period_of: a period of idx -> the
     model's period number (the week by default). behind: id -> the winner's
-    biggest deficit, for a sport whose win chances can't be quoted.
+    biggest deficit, for a sport whose win chances can't be quoted. quality: a
+    Quality, to rank the games to come by.
     Returns the cheering guide (pipeline/rooting.py), or None for a sport without one."""
     sport, teams = idx["sport"], idx["teams"]
     periods = idx.get("days") or idx["weeks"]
@@ -229,7 +247,7 @@ def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, b
             R = Ratings(fit, per) if key == "done" else now
             if not R.ok:
                 continue
-            out = {"best": _best_done(games, R, dramas, ref, sport, name, behind) if key == "done" else _best_next(games, R)}
+            out = {"best": _best_done(games, R, dramas, ref, sport, name, behind) if key == "done" else _best_next(games, quality) if quality else []}
             big = _knockout(games, R, post or {})
             if race is not None and any(g["id"] in race.col for g in games) and (len(big) < TOP or guide):
                 recent = guide and per in guide.recent

@@ -272,12 +272,12 @@ def build(season, out_dir, cache_dir, refresh=False):
                   "short": pd.Timestamp(d).strftime("%b %-d"), "dow": pd.Timestamp(d).strftime("%a"),
                   "games": days[d], "leaders": dl.get(d)} for d in sorted(days)],
     }
-    _top_games(idx, base, sched, day_of, fit)
+    tg = st.add_box(tg, sk, gl)
+    S = st.season(tg)
+    _top_games(idx, base, sched, day_of, fit, S)
     write_json(os.path.join(base, "index.json"), idx)
 
     # teams
-    tg = st.add_box(tg, sk, gl)
-    S = st.season(tg)
     R = scout.ranks(S)
     M = scout.matchup_table(S)
     sections = _team_sections(S)
@@ -612,7 +612,7 @@ def _predictions(season, sched, days, day_of, cache_dir, teams_ok, tg):
 NHL_ROUNDS = {1: "First round", 2: "Second round", 3: "Conference final", 4: "Stanley Cup Final"}
 
 
-def _top_games(idx, base, sched, day_of, fit):
+def _top_games(idx, base, sched, day_of, fit, S):
     """The best games and biggest playoff games of each day (pipeline/top_games.py)."""
     raw = lambda g: g["id"].split("_")[-1]
     every = [g for d in idx["days"] for g in d["games"]]
@@ -621,7 +621,8 @@ def _top_games(idx, base, sched, day_of, fit):
                            "ot": g["ot"]} for g in every if raw(g) not in rnd], sorted(TEAMS), fit.sd)
     rounds = {g["id"]: (rnd[raw(g)], NHL_ROUNDS.get(rnd[raw(g)], "Playoffs")) for g in every if raw(g) in rnd}
     post = top_games.series([g for g in every if g["id"] in rounds], rounds)
-    guide = top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])])
+    guide = top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])],
+                               quality=top_games.Quality((200 * S["xg_pct5"] - 100).dropna().to_dict(), "5-on-5 xG% differential", lambda v: top_games.signed(v, 1, "%")))
     write_json(os.path.join(base, "rooting.json"), guide)
 
 

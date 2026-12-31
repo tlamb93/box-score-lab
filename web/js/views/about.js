@@ -79,8 +79,14 @@ const DECIDERS = `<p><b>The red areas</b> mark deciding factors, not the widest 
     nba: 'the top six in each conference and the play-in, with skipping the play-in and finishing first counted as smaller prizes. Ties go to point differential, not head-to-head',
     nhl: 'the top three in each division and two wild cards per conference, with the division title counted as a smaller prize',
   };
+  const QUALITY = {
+    nfl: 'EPA per play differential (offense minus defense allowed)',
+    cfb: 'EPA per play differential (offense minus defense allowed, not adjusted for opponents)',
+    nba: 'net rating (points scored minus allowed per 100 possessions)',
+    nhl: '5-on-5 xG% differential (the team’s share of expected goals minus the opponents’ share)',
+  };
   const top = sec('a-top', 'Top games', `<p>The scores page picks up to three games each ${idx.days ? 'day' : 'week'} for each list, separately for games to come and finished ones.</p>
-    <p><b>Best games to come</b> rank by how good both teams are in this app’s ratings, with the weaker team counting more, and how even the win chances look. <b>Best games played</b> rank by ${sport === 'cfb' ? 'how much the win chance moved, how close the final score was, how far the winner came back' : 'how much the win chance moved, how open the last stretch was, how unlikely the winner once looked'} and how good both teams were coming in.</p>
+    <p><b>Best games to come</b> rank by how good both teams have been this season in ${QUALITY[sport]}. The two teams’ numbers are averaged with the weaker team counting double, so two good teams beat one great team against a poor one. <b>Best games played</b> rank by ${sport === 'cfb' ? 'how much the win chance moved, how close the final score was, how far the winner came back' : 'how much the win chance moved, how open the last stretch was, how unlikely the winner once looked'} and how good both teams were coming in.</p>
     <p><b>Biggest playoff implications</b> rank by how far a game moves its two teams’ chances. The rest of the season is played out at least 1,500 times with this app’s win chances as they stood that ${idx.days ? 'day' : 'week'}, then again with that one result flipped. It covers ${RACE[sport]}. The numbers are estimates, and “over 99%” doesn’t mean a team has clinched. In the playoffs, games rank by what they settle.</p>${sport === 'cfb' ? '' : `
     <p><b>The cheering guide</b> uses the same method for your favorite teams, with more runs. Every game’s result is flipped in every simulated season, so a game between two other teams also gets a number for yours: how much more likely your team is to make the playoffs (or win ${sport === 'nba' ? 'a top-six spot' : 'the division'}, or whichever chance the game moves most) if one side wins instead of the other. The number is what the result does to the standings; it doesn’t count a win as a sign that a team is better than thought. Games that move a chance by less than 0.3 points are left out. It covers the games ahead and the last ${idx.days ? 'seven days with games' : 'two weeks'}. Favorites are saved in this browser only.</p>`}`);
   const D = (ALL[sport] || ALL.nfl)();

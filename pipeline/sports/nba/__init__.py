@@ -322,11 +322,11 @@ def build(season, out_dir, cache_dir, refresh=False):
                   "short": pd.Timestamp(d).strftime("%b %-d"), "dow": pd.Timestamp(d).strftime("%a"),
                   "games": days[d], "leaders": dl.get(d)} for d in sorted(days)],
     }
-    _top_games(idx, base, sched_by, stype, day_of, fit)
+    S = st.season(tg)
+    _top_games(idx, base, sched_by, stype, day_of, fit, S)
     write_json(os.path.join(base, "index.json"), idx)
 
     # teams
-    S = st.season(tg)
     R = scout.ranks(S)
     M = scout.matchup_table(S)
     sections = _team_sections(S, R)
@@ -564,7 +564,7 @@ def _predictions(season, sched_by, days, day_of, cache_dir, teams_ok, pg):
     return preds, rec, top_games.Fit(played, prior, PRED_LAM, PRED_HALF, None, set(teams_ok), rec["sd"])
 
 
-def _top_games(idx, base, sched_by, stype, day_of, fit):
+def _top_games(idx, base, sched_by, stype, day_of, fit, S):
     """The best games and biggest playoff games of each day (pipeline/top_games.py)."""
     raw = lambda g: g["id"].split("_")[-1]
     every = [g for d in idx["days"] for g in d["games"]]
@@ -586,7 +586,8 @@ def _top_games(idx, base, sched_by, stype, day_of, fit):
             w, t = (0.8, "Play-in · The winner takes the 8th seed, the loser is out") if "8th Seed" in n else \
                 (0.6, "Play-in · The winner takes the 7th seed") if "7th Place" in n else (0.4, "Play-in · The loser is out") if "9th Place" in n else (0.5, "Play-in game")
             post[g["id"]] = (w, t, t)
-    guide = top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])])
+    guide = top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])],
+                               quality=top_games.Quality(S["nrtg"].dropna().to_dict(), "Net rating", lambda v: top_games.signed(v, 1)))
     write_json(os.path.join(base, "rooting.json"), guide)
 
 
