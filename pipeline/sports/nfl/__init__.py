@@ -630,7 +630,7 @@ def _top_games(idx, base, sched, fit):
             won, lost = (r.home_team, r.away_team) if g["home_score"] > g["away_score"] else (r.away_team, r.home_team)
             after = f"{names[won]} {PAST[r.game_type]}, {names[lost]} out" if r.game_type != "SB" else f"{names[won]} won the Super Bowl"
         post[r.game_id] = (n, f"The winner {prize}", after)
-    guide = top_games.annotate(idx, base, fit, race, post, words={"bye": "No. 1 seed"})
+    guide = top_games.annotate(idx, base, fit, race, post, words={"bye": "No. 1 seed"}, quality=top_games.epa_quality(base))
     write_json(os.path.join(base, "rooting.json"), guide)
 
 
