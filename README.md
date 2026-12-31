@@ -200,4 +200,14 @@ A scheduled Claude session refreshes it every morning:
 4. `python3 tools/changed.py --mark` records the upload; `tools/uploaded.json`
    and `web/data/manifest.json` are committed so the next run starts from them.
 
+### Copy without a sign-in
+
+`.github/workflows/pages.yml` also puts the app on GitHub Pages
+(https://tlamb93.github.io/box-score-lab/), which anyone can open. It builds
+both seasons of every sport itself, each morning and after every change on
+`main`, so it doesn't depend on the artifact. Last season is kept in the
+Actions cache until the pipeline changes. If any build fails, the site stays
+as it was. Pages must be set to deploy from GitHub Actions in the repository
+settings.
+
 Built JSON (`web/data/*`) and downloads (`.cache/`) are not committed.

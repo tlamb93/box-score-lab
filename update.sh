@@ -11,10 +11,7 @@ cd "$(dirname "$0")"
 python3 -m pip install -q -r requirements.txt
 mkdir -p .cache
 cp -rn seed/. .cache/ 2>/dev/null || true
-Y=$(date +%Y); M=$(date +%-m)
-FB=$(( M >= 8 ? Y : Y - 1 ))      # football: a season runs Aug-Jan
-NBA=$(( M >= 10 ? Y + 1 : Y ))    # NBA: named by the year it ends
-NHL=$(( M >= 9 ? Y + 1 : Y ))     # NHL: likewise
+. tools/seasons.sh
 python3 pipeline/build.py nfl --season "$FB" --refresh
 python3 pipeline/build.py cfb --season "$FB"
 python3 pipeline/build.py nba --season "$NBA"

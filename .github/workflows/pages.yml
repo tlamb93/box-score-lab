@@ -1,0 +1,91 @@
+# Builds the app with fresh data and puts it on GitHub Pages.
+name: Site
+
+on:
+  schedule:
+    - cron: '35 13 * * *'   # 8:35 AM Eastern (9:35 in summer), after the sources' morning update
+  push:
+    branches: [main]
+    paths: ['web/**', '!web/data/**', 'pipeline/**', 'seed/**', 'requirements.txt', 'tools/build_one.sh', 'tools/seasons.sh', '.github/workflows/pages.yml']
+  pull_request:             # builds only, to catch a broken pipeline; never deploys
+    paths: ['pipeline/**', 'seed/**', 'requirements.txt', 'tools/build_one.sh', 'tools/seasons.sh', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.sport }} ${{ matrix.which }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        sport: [nfl, cfb, nba, nhl]
+        which: [current, last]
+    steps:
+      - uses: actions/checkout@v7
+      - id: season
+        run: |
+          . tools/seasons.sh
+          echo "key=$FB-$NBA-$NHL" >> "$GITHUB_OUTPUT"
+      # last season only changes when the code does
+      - id: cache
+        if: matrix.which == 'last'
+        uses: actions/cache@v6
+        with:
+          path: web/data/${{ matrix.sport }}
+          key: last-${{ matrix.sport }}-${{ steps.season.outputs.key }}-${{ hashFiles('pipeline/**', 'seed/**', 'requirements.txt', 'tools/build_one.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m pip install -q -r requirements.txt
+          tools/build_one.sh ${{ matrix.sport }} ${{ matrix.which }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: data-${{ matrix.sport }}-${{ matrix.which }}
+          path: web/data/${{ matrix.sport }}
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: /tmp/data
+      - name: Put the site together
+        run: |
+          for d in /tmp/data/data-*; do
+            sport=$(basename "$d" | cut -d- -f2)
+            mkdir -p "web/data/$sport"
+            cp -r "$d"/. "web/data/$sport/"
+          done
+          # list only the seasons built here
+          rm -f web/data/manifest.json
+          python3 -m pip install -q -r requirements.txt
+          python3 -c "import sys; sys.path.insert(0, 'pipeline'); import build; build.write_manifest('web/data')"
+          cat web/data/manifest.json
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+      - id: deploy
+        uses: actions/deploy-pages@v5
