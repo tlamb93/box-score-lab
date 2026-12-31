@@ -622,7 +622,7 @@ def _top_games(idx, base, sched, day_of, fit, S):
     rounds = {g["id"]: (rnd[raw(g)], NHL_ROUNDS.get(rnd[raw(g)], "Playoffs")) for g in every if raw(g) in rnd}
     post = top_games.series([g for g in every if g["id"] in rounds], rounds)
     guide = top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])],
-                               quality=top_games.Quality((200 * S["xg_pct5"] - 100).dropna().to_dict(), "5-on-5 xG% differential", lambda v: top_games.signed(v, 1, "%")))
+                               quality=top_games.Quality((S["xgf60_5"] - S["xga60_5"]).dropna().to_dict(), "5-on-5 xG/60 differential", lambda v: top_games.signed(v, 2)))
     write_json(os.path.join(base, "rooting.json"), guide)
 
 

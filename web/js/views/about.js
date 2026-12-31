@@ -83,7 +83,7 @@ const DECIDERS = `<p><b>The red areas</b> mark deciding factors, not the widest 
     nfl: 'EPA per play differential (offense minus defense allowed)',
     cfb: 'EPA per play differential (offense minus defense allowed, not adjusted for opponents)',
     nba: 'net rating (points scored minus allowed per 100 possessions)',
-    nhl: '5-on-5 xG% differential (the team’s share of expected goals minus the opponents’ share)',
+    nhl: '5-on-5 xG/60 differential (expected goals for minus against per 60 minutes)',
   };
   const top = sec('a-top', 'Top games', `<p>The scores page picks up to three games each ${idx.days ? 'day' : 'week'} for each list, separately for games to come and finished ones.</p>
     <p><b>Best games to come</b> rank by how good both teams have been this season in ${QUALITY[sport]}. The two teams’ numbers are averaged with the weaker team counting double, so two good teams beat one great team against a poor one. <b>Best games played</b> rank by ${sport === 'cfb' ? 'how much the win chance moved, how close the final score was, how far the winner came back' : 'how much the win chance moved, how open the last stretch was, how unlikely the winner once looked'} and how good both teams were coming in.</p>

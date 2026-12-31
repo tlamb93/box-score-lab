@@ -9,7 +9,7 @@ three long, best first. An entry is {"id", "why"} or, for playoff races,
 {"id", "lines": [{"t": team, "text"}]}.
 
 Best games to come: how good the two teams have been this season, by one number
-per league (net rating in the NBA, 5-on-5 xG% for minus against in the NHL, EPA
+per league (net rating in the NBA, 5-on-5 xG per 60 minutes for minus against in the NHL, EPA
 per play for minus allowed in football), the weaker team counting double. Best results:
 how much the win chance moved, how open the ending was, how unlikely the
 winner once looked, and how good the teams were coming in.
@@ -39,9 +39,9 @@ Fit = namedtuple("Fit", "played prior lam half group pool sd")
 Quality = namedtuple("Quality", "value label show")
 
 
-def signed(v, d, unit=""):
+def signed(v, d):
     s = f"{abs(v):.{d}f}"
-    return ("" if float(s) == 0 else "+" if v > 0 else "\u2212") + s + unit
+    return ("" if float(s) == 0 else "+" if v > 0 else "\u2212") + s
 
 
 def epa_quality(base):
