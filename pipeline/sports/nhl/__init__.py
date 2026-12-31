@@ -275,6 +275,7 @@ def build(season, out_dir, cache_dir, refresh=False):
     tg = st.add_box(tg, sk, gl)
     S = st.season(tg)
     _top_games(idx, base, sched, day_of, fit, S)
+    write_json(os.path.join(base, "xgd.json"), _xgd(tg, S))
     write_json(os.path.join(base, "index.json"), idx)
 
     # teams
@@ -624,6 +625,22 @@ def _top_games(idx, base, sched, day_of, fit, S):
     guide = top_games.annotate(idx, base, fit, race, post, period_of=lambda d: day_of[raw(d["games"][0])],
                                quality=top_games.Quality((S["xgf60_5"] - S["xga60_5"]).dropna().to_dict(), "5-on-5 xG/60 differential", lambda v: top_games.signed(v, 2)))
     write_json(os.path.join(base, "rooting.json"), guide)
+
+
+def _xgd(tg, S):
+    """Each team's 5-on-5 xG/60 differential and its league rank, for the top of
+    every game: "now" is the season to date, "days" how it stood going into each
+    day with finished games. Both are {team: [differential, rank]}."""
+    def table(s):
+        d = (s["xgf60_5"] - s["xga60_5"]).dropna()
+        rank = d.rank(ascending=False, method="min")
+        return {t: [round(float(d[t]), 3), int(rank[t])] for t in d.index}
+    days = {}
+    for date in sorted(tg["date"].unique()):
+        before = tg[tg["date"] < date]
+        if len(before):
+            days[date] = table(st.season(before))
+    return {"now": table(S), "days": days}
 
 
 # --- players -------------------------------------------------------------------
