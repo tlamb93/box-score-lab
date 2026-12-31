@@ -669,15 +669,16 @@ export function formStrip(F, teams, T, S, title) {
   </div>`;
 }
 
-/* ---------- each team's season differential and league rank, near the top of a game ----------
-   R: {team: [value, rank]}, away team first in teams */
-export function diffStrip(R, teams, T, S, when) {
-  const C = S.gameDiff;
+/* ---------- each team's season numbers and league ranks, near the top of a game ----------
+   R: {team: [value, rank, ...]}, a pair for each of S.gameRanks.rows */
+export function rankStrip(R, teams, T, S, when) {
+  const C = S.gameRanks;
   if (!C || !R || !teams.some(t => R[t])) return '';
   const n = Object.keys(R).length;
-  const side = t => { const x = R[t];
-    return `<span class="dv">${badge(t, T, 'sm')}${x ? `<span><b>${esc(fmt(x[0], C.fmt))}</b><small>${ord(x[1])} of ${n}</small></span>` : '<b>–</b>'}</span>`; };
-  return `<div class="dstrip" role="group" aria-label="${esc(C.label)}, ${esc(when)}">${side(teams[0])}<span class="dl"><b>${esc(C.label)}</b><small>${esc(C.about)}, ${esc(when)}</small></span>${side(teams[1])}</div>`;
+  const side = (t, i) => { const x = R[t];
+    return `<span class="dv">${badge(t, T, 'sm')}${x ? `<span><b>${esc(fmt(x[2 * i], C.fmt))}</b><small>${ord(x[2 * i + 1])} of ${n}</small></span>` : '<b>–</b>'}</span>`; };
+  return `<div class="dstrip" role="group" aria-label="${esc(C.rows.map(r => r.label).join(' and '))}, ${esc(when)}">${C.rows.map((r, i) =>
+    `<div>${side(teams[0], i)}<span class="dl"><b>${esc(r.label)}</b><small>${esc([r.about, i ? '' : when].filter(Boolean).join(', '))}</small></span>${side(teams[1], i)}</div>`).join('')}</div>`;
 }
 
 /* ---------- record, points and today's playoff seed under a team in a game header ---------- */

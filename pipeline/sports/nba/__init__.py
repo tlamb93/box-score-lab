@@ -16,7 +16,7 @@ import predict
 import races
 import top_games
 import windows
-from common import nba_standings, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
+from common import nba_standings, rank_table, ranks_by_day, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from prose import Voice, stat
 from . import flow, scout, stats as st, story
 
@@ -324,6 +324,8 @@ def build(season, out_dir, cache_dir, refresh=False):
     }
     S = st.season(tg)
     _top_games(idx, base, sched_by, stype, day_of, fit, S)
+    net = lambda s: rank_table((s["nrtg"], True))
+    write_json(os.path.join(base, "netrtg.json"), ranks_by_day(tg["date"].unique(), lambda d: net(st.season(tg[tg["date"] < d])), net(S)))
     write_json(os.path.join(base, "index.json"), idx)
 
     # teams

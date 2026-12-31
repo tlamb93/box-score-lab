@@ -57,6 +57,25 @@ def write_json(path, obj):
         json.dump(clean(obj), f, separators=(",", ":"))
 
 
+def rank_table(*cols):
+    """{team: [value, league rank, ...]}, one pair per (Series by team, higher is better)."""
+    out = {}
+    for s, high in cols:
+        s = s.dropna()
+        rank = s.rank(ascending=not high, method="min")
+        for t in s.index:
+            out.setdefault(t, []).extend([round(float(s[t]), 3), int(rank[t])])
+    return {t: v for t, v in out.items() if len(v) == 2 * len(cols)}
+
+
+def ranks_by_day(dates, before, now):
+    """The strip near the top of every game: "now" is the season to date, "days"
+    how it stood going into each day with finished games. before(date) gives the
+    rank_table from games before that day."""
+    dates = sorted(dates)
+    return {"now": now, "days": {d: before(d) for d in dates[1:]}}
+
+
 def season_to_date_stats(values, weeks, pool_mask=None):
     """Median and count of the season-to-date pool for every week."""
     values = np.asarray(values, dtype=float)

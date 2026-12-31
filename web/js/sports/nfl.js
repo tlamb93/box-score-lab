@@ -4,6 +4,7 @@ export const FOOTBALL = {
   wpNote: 'Uses nflfastR\'s win probability model, which starts from the betting line.',
   luckNote: 'Expected score comes from how each offense moved the ball (successful and explosive plays, total plays, drives, field position) and its giveaways, with each fumble counted as half a turnover because recoveries are close to a coin flip. It leaves red-zone finishing, kicking and return scores to luck. Win chance: how often a team with these numbers wins.',
   rate: { label: 'EPA/play', fmt: 'epa', offLabel: 'Off EPA/play', defLabel: 'Def EPA/play', lo: -0.3, hi: 0.3, ticks: [-0.2, 0, 0.2], mid: 0 },
+  gameRanks: { file: 'epa.json', fmt: 'epa', rows: [{ label: 'Offense EPA/play' }, { label: 'Defense EPA/play', about: 'allowed, lower is better' }] },
   teamsTable: { off: ['Offense', 'epa_play', 'Off EPA/play'], def: ['Defense', 'epa_play', 'Def EPA/play allowed'], netLabel: 'Net', rankBy: 'net EPA per play (offense minus defense allowed)', netFmt: 'epa' },
   teamJumps: [['s-passing', 'Passing'], ['s-rushing', 'Rushing'], ['s-receiving', 'Receiving'], ['s-offense', 'Offense'], ['s-defense', 'Defense'], ['s-field', 'Field & flags'], ['s-turnovers', 'Turnovers']],
   previewMatch: ['epa_play', 'epa_db', 'epa_rush', 'success', 'scr_all', 'ypp', 'explosive', 'third_sr', 'rz_td'].map(k => [k, k]),

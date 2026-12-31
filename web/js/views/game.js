@@ -1,5 +1,5 @@
 import { esc, fmt, chip, ord } from '../format.js';
-import { pairTeams, get, NotFound, teamName, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw, deciderNotes, deciderSummary, formStrip, diffStrip, standLine, writeup, statChips, picker } from '../ui.js';
+import { pairTeams, get, NotFound, teamName, badge, H, crumbs, state, toolbar, bindToolbar, bindJumps, tabs, liveChart, drawWP, drawRadar, fpLegend, meta, fpMatchupHTML, fpMatchupDraw, deciderNotes, deciderSummary, formStrip, rankStrip, standLine, writeup, statChips, picker } from '../ui.js';
 import { gameDeciders } from '../deciders.js';
 import { options, explorer } from './fourth.js';
 import { spark, edgeBar } from '../collapse.js';
@@ -14,8 +14,8 @@ export async function game(ctx, id) {
   const known = (idx.days || idx.weeks).flatMap(w => w.games).find(x => x.id === id);
   if (!known) throw new NotFound('Game not found', `There’s no ${S.name} game at this link.`);
   if (!known.stats) throw new NotFound('No box score yet', `${teamName(known.away, idx.teams)} at ${teamName(known.home, idx.teams)} (${known.date}) doesn’t have a box score yet.`);
-  const [g, diff] = await Promise.all([get(src).then(d => idx.bundled ? d[id] : d),
-    S.gameDiff ? get(`data/${sport}/${season}/${S.gameDiff.file}`).catch(() => null) : null]);
+  const [g, ranks] = await Promise.all([get(src).then(d => idx.bundled ? d[id] : d),
+    S.gameRanks ? get(`data/${sport}/${season}/${S.gameRanks.file}`).catch(() => null) : null]);
   const [a, h] = g.teams;
   const T = pairTeams(idx.teams, a, h);
   const [as, hs] = g.score;
@@ -150,7 +150,7 @@ export async function game(ctx, id) {
     ${gameStep(sport, idx, id, idx.teams)}
     <div class="score">${side(a)}<div class="pts"><span class="${as < hs ? 'lose' : ''}">${as}</span><small>FINAL${g.ot ? '/OT' : ''}</small><span class="${hs < as ? 'lose' : ''}">${hs}</span></div>${side(h)}</div>
     <p class="sub">${esc(date)}${g.venue ? ' · ' + esc(g.venue) : ''}</p>
-    ${diffStrip(diff?.days[g.date], g.teams, T, S, 'entering this game')}
+    ${rankStrip(ranks?.days[g.date], g.teams, T, S, 'entering this game')}
     ${formStrip(g.form, g.teams, T, S, 'Entering this game')}
   </section>
   <nav class="jump sticky" aria-label="Sections">
