@@ -12,7 +12,7 @@ import races
 import top_games
 import windows
 from prose import Voice
-from common import season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
+from common import rank_table, ranks_by_day, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from . import analysis, fetch, fourth, luck, narrative, profile as pf, player_stats as ps, plays, rye, scheme, team_stats as ts, weather
 from .teams import as_json as teams_json
 
@@ -730,6 +730,17 @@ def _record(sched, team):
     return f"{w}-{l}" + (f"-{t}" if t else "")
 
 
+def _epa_ranks(pbp, teams=None):
+    """Offense and defense EPA/play (as on the Teams page), each with its league
+    rank, for the top of every game; `teams` limits who is ranked."""
+    p = ts.scrimmage(pbp)
+
+    def table(x):
+        cols = [(x.groupby(c)["epa"].mean(), high) for c, high in (("posteam", True), ("defteam", False))]
+        return rank_table(*[(s if teams is None else s[s.index.isin(teams)], high) for s, high in cols])
+    return ranks_by_day(pbp["game_date"].unique(), lambda d: table(p[p["game_date"] < d]), table(p))
+
+
 def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
     """X: settings from another football sport (college) -- sport id, week
     labels, models, roster, team names, the teams that get team pages and a
@@ -818,6 +829,7 @@ def _build_stats(season, pbp, sched, base, cache_dir, refresh, X=None):
 
     # teams
     tg = variants["all"]["tg"]
+    write_json(os.path.join(base, "epa.json"), _epa_ranks(pbp, X["teams"]))
     opp_epa = tg.set_index(["game_id", "team"])["epa_play"]
     team_sections, SP = {}, {}
     for k, src in [("all", pbp), ("neutral", _neutral(pbp))]:

@@ -16,7 +16,7 @@ import predict
 import races
 import top_games
 import windows
-from common import nhl_standings, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
+from common import nhl_standings, rank_table, ranks_by_day, recent_form, season_to_date_percentiles, season_to_date_rank, season_to_date_stats, write_json
 from prose import Voice, count, stat
 from ..nba.story import ordinal
 from . import data as D, flow, scout, stats as st, story
@@ -628,19 +628,9 @@ def _top_games(idx, base, sched, day_of, fit, S):
 
 
 def _xgd(tg, S):
-    """Each team's 5-on-5 xG/60 differential and its league rank, for the top of
-    every game: "now" is the season to date, "days" how it stood going into each
-    day with finished games. Both are {team: [differential, rank]}."""
-    def table(s):
-        d = (s["xgf60_5"] - s["xga60_5"]).dropna()
-        rank = d.rank(ascending=False, method="min")
-        return {t: [round(float(d[t]), 3), int(rank[t])] for t in d.index}
-    days = {}
-    for date in sorted(tg["date"].unique()):
-        before = tg[tg["date"] < date]
-        if len(before):
-            days[date] = table(st.season(before))
-    return {"now": table(S), "days": days}
+    """5-on-5 xG/60 differential and league rank, for the top of every game."""
+    table = lambda s: rank_table((s["xgf60_5"] - s["xga60_5"], True))
+    return ranks_by_day(tg["date"].unique(), lambda d: table(st.season(tg[tg["date"] < d])), table(S))
 
 
 # --- players -------------------------------------------------------------------

@@ -1,5 +1,5 @@
 import { esc, fmt, chip } from '../format.js';
-import { pairTeams, get, teamLogs, NotFound, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, deciderNotes, deciderSummary, formStrip, diffStrip, standLine, writeup, picker } from '../ui.js';
+import { pairTeams, get, teamLogs, NotFound, badge, H, crumbs, state, toolbar, bindToolbar, teamName, fpLegend, fpMatchupHTML, fpMatchupDraw, deciderNotes, deciderSummary, formStrip, rankStrip, standLine, writeup, picker } from '../ui.js';
 import { previewDeciders } from '../deciders.js';
 import { line } from './board.js';
 import { pills, res } from '../collapse.js';
@@ -11,10 +11,10 @@ export async function preview(ctx, id) {
   const { sport, app, S } = ctx;
   const RT = S.rate;
   const season = id.slice(0, 4);
-  const [idx, data, pl, pvs, scheme, diff] = await Promise.all([get(`data/${sport}/${season}/index.json`), get(`data/${sport}/${season}/teams.json`),
+  const [idx, data, pl, pvs, scheme, ranks] = await Promise.all([get(`data/${sport}/${season}/index.json`), get(`data/${sport}/${season}/teams.json`),
     get(`data/${sport}/${season}/players.json`), get(`data/${sport}/${season}/previews.json`).catch(() => ({})),
     S.scheme ? get(`data/${sport}/${season}/scheme.json`).catch(() => null) : null,
-    S.gameDiff ? get(`data/${sport}/${season}/${S.gameDiff.file}`).catch(() => null) : null]);
+    S.gameRanks ? get(`data/${sport}/${season}/${S.gameRanks.file}`).catch(() => null) : null]);
   const wk = (idx.days || idx.weeks).find(w => w.games.some(x => x.id === id));
   const g = wk?.games.find(x => x.id === id);
   if (!g) throw new NotFound('Game not found', `There’s no ${S.name} game at this link.`);
@@ -65,7 +65,7 @@ export async function preview(ctx, id) {
       : `<a class="side" href="${H.team(sport, season, t)}">${badge(t, T, 'lg')}<span class="city">${esc(T[t]?.city)}</span><span class="tn">${esc(T[t]?.name)}</span>${standLine(t, T) || `<span class="city">${esc(data.teams[t]?.record || '')}</span>`}</a>`).join('')}</div>
     <p class="sub">Preview${g.venue ? ' · ' + esc(g.venue) : ''}${line(g) ? ' · ' + esc(line(g)) : ''}</p>
     ${weatherStrip(PV?.env)}
-    ${diffStrip(diff?.now, [a, h], T, S, 'season to date')}
+    ${rankStrip(ranks?.now, [a, h], T, S, 'season to date')}
     ${formStrip(pvs[id]?.form, [a, h], T, S, 'Recent form')}
   </section>
   ${toolbar(`Season to date through ${data.through}, shaded by rank among all teams`, S.neutral !== false)}

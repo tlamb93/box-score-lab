@@ -5,6 +5,7 @@ export default {
   periodName: 'Week',
   daily: true, // scoreboard goes one day at a time
   rateText: 'Points per 100 possessions',
+  gameRanks: { file: 'netrtg.json', fmt: 'signed1', rows: [{ label: 'Net rating' }] },
   form: { label: 'Net Rtg', fmt: 'signed1', mid: 0, span: 10, about: 'points scored minus allowed per 100 possessions' },
   rosterNote: 'Per-game averages with this team; shooting percentages from season totals.',
   seasonRow: 'Per game',

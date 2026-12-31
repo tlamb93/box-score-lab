@@ -30,10 +30,11 @@ through a sport registry.
   (expected score from success rate, explosive plays, drives, field position
   and expected giveaways, where a fumble counts as half a giveaway), a
   offense and defense fingerprint radars, and notable season bests and worsts.
-* **xG/60 differential** (NHL): at the top of every box score and preview, each
-  team's 5-on-5 expected goals for minus against per 60 minutes, with its league
-  rank. Previews use the season to date; box scores use the numbers going into
-  that game (`xgd.json`).
+* **Season numbers with league ranks**: at the top of every box score and
+  preview. NFL and college: offense and defense EPA/play (`epa.json`); NBA: net
+  rating (`netrtg.json`); NHL: 5-on-5 expected goals for minus against per 60
+  minutes (`xgd.json`). Previews use the season to date; box scores use the
+  numbers going into that game.
 * **Previous and next game**: buttons at the top of every box score and preview
   step through the league's games in scoreboard order (`web/js/views/step.js`).
 * **Fingerprints**: twelve spokes, the same for offense and defense, so the
