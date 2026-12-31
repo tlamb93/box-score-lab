@@ -6,11 +6,13 @@
 
 "next" ranks games still to come and "done" finished ones, each list at most
 three long, best first. An entry is {"id", "why"} or, for playoff races,
-{"id", "lines": [{"t": team, "text"}]}.
+{"id", "lines": [{"t": team, "text"}]}. "next" also has "both": the games to
+come that do best on the two lists combined (see _both).
 
 Best games to come: how good the two teams have been this season, by one number
 per league (net rating in the NBA, 5-on-5 xG per 60 minutes for minus against in the NHL, EPA
-per play for minus allowed in football), the weaker team counting double. Best results:
+per play for minus allowed in football), the weaker team counting five times
+as much. Best results:
 how much the win chance moved, how open the ending was, how unlikely the
 winner once looked, and how good the teams were coming in.
 
@@ -28,6 +30,10 @@ import predict
 import rooting
 
 TOP = 3
+# How much more the weaker team counts in a game to come. At 2, one great team
+# lifts too many mismatches; much higher, and two middling teams beat a good
+# team against a great one.
+WEAKER = 5
 MIN_STAKE = 0.02  # a game that moves nobody's chances by this much isn't listed
 
 # What a score model was fit on, so it can be refit as of an earlier date.
@@ -132,7 +138,8 @@ def _dramas(base, games, jumbled=False):
     return out
 
 
-def _best_next(games, quality):
+def _matchups(games, quality):
+    """Games to come by how good both teams are: [(score, id, why)], best first."""
     rows = []
     for g in games:
         two = [(quality.value[t], t) for t in (g["away"], g["home"]) if t in quality.value]
@@ -140,8 +147,8 @@ def _best_next(games, quality):
             continue
         worse, better = sorted(v for v, _ in two)
         why = f"{quality.label}: " + ", ".join(f"{t} {quality.show(v)}" for v, t in two)
-        rows.append(((2 * worse + better) / 3, g["id"], why))
-    return [{"id": i, "why": w} for _, i, w in sorted(rows, key=lambda r: (-r[0], r[1]))[:TOP]]
+        rows.append(((WEAKER * worse + better) / (WEAKER + 1), g["id"], why))
+    return sorted(rows, key=lambda r: (-r[0], r[1]))
 
 
 def _best_done(games, R, dramas, ref, sport, name, behind=None):
@@ -178,7 +185,7 @@ def _best_done(games, R, dramas, ref, sport, name, behind=None):
 
 
 def _stakes(games, race, name, words, swings=None):
-    """Regular-season games by how far they move both teams' chances."""
+    """Regular-season games by how far they move both teams' chances: [(total, id, lines)], biggest first."""
     weight = {"in": 1.0, **race.PRIZES}
     rows = []
     for g in games:
@@ -209,13 +216,26 @@ def _stakes(games, race, name, words, swings=None):
                 lines.append({"t": t, "text": f"{what}: {pct(win)} with a win, {pct(lose)} with a loss"})
         if lines:
             rows.append((sum(s[0] for s in sides), g["id"], lines))
-    return [{"id": i, "lines": ln} for _, i, ln in sorted(rows, key=lambda r: (-r[0], r[1]))[:TOP]]
+    return sorted(rows, key=lambda r: (-r[0], r[1]))
 
 
 def _knockout(games, R, post):
-    """Playoff games, by what they settle: post maps id -> (weight, text before, text after)."""
+    """Playoff games, by what they settle: [(weight, id, lines)], biggest first.
+    post maps id -> (weight, text before, text after)."""
     rows = [(post[g["id"]][0], R.strength(g), g["id"], post[g["id"]][2 if g["status"] == "final" else 1]) for g in games if g["id"] in post]
-    return [{"id": i, "lines": [{"t": None, "text": t}]} for _, _, i, t in sorted(rows, key=lambda r: (-r[0], -r[1], r[2]))[:TOP]]
+    return [(w, i, [{"t": None, "text": t}]) for w, _, i, t in sorted(rows, key=lambda r: (-r[0], -r[1], r[2]))]
+
+
+def _both(matchups, stakes, quality):
+    """Games to come that are good and matter: the matchup score (as a share
+    of a bell curve of the league's teams, 0-1) times the square root of what is at
+    stake. The root keeps one huge swing between poor teams from outranking
+    everything; multiplying means a game needs some of both."""
+    v = list(quality.value.values())
+    mean, sd = float(np.mean(v)), float(np.std(v)) or 1.0
+    stake = {i: (x, lines) for x, i, lines in stakes}
+    rows = [(predict._phi((s - mean) / sd) * math.sqrt(stake[i][0]), i, [{"t": None, "text": why}, *stake[i][1]]) for s, i, why in matchups if i in stake]
+    return [{"id": i, "lines": lines} for _, i, lines in sorted(rows, key=lambda r: (-r[0], r[1]))[:TOP]]
 
 
 def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, behind=None, quality=None):
@@ -247,7 +267,8 @@ def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, b
             R = Ratings(fit, per) if key == "done" else now
             if not R.ok:
                 continue
-            out = {"best": _best_done(games, R, dramas, ref, sport, name, behind) if key == "done" else _best_next(games, quality) if quality else []}
+            ahead = _matchups(games, quality) if key == "next" and quality else []
+            out = {"best": _best_done(games, R, dramas, ref, sport, name, behind) if key == "done" else [{"id": i, "why": w} for _, i, w in ahead[:TOP]]}
             big = _knockout(games, R, post or {})
             if race is not None and any(g["id"] in race.col for g in games) and (len(big) < TOP or guide):
                 recent = guide and per in guide.recent
@@ -259,9 +280,11 @@ def annotate(idx, base, fit, race=None, post=None, period_of=None, words=None, b
                     racing = r.start(R.model, float("inf"))  # every finished game counts
                 swings = guide.add(p.get("date") or p["week"], key, games) if guide and (key == "next" or recent) else None
                 if len(big) < TOP:
-                    big += _stakes(games, r, name, words, swings)[:TOP - len(big)]
+                    big += _stakes(games, r, name, words, swings)
             if big or race is not None:  # with no race to play out there is nothing to say about the regular season
-                out["playoff"] = big
+                out["playoff"] = [{"id": i, "lines": lines} for _, i, lines in big[:TOP]]
+                if ahead:
+                    out["both"] = _both(ahead, big, quality)
             top[key] = out
         if top:
             p["top"] = top

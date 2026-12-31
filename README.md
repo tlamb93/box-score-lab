@@ -12,7 +12,8 @@ through a sport registry.
   the winner's share: easily deserved, toss-up, or didn't
   deserve it (yellow blended into red when the game was close).
 * **Top games**: above the scores, the three best games and the three with the
-  biggest playoff implications, for games to come and for results
+  biggest playoff implications, for games to come and for results, plus the
+  three games to come that do best on both
   (`pipeline/top_games.py`; playoff odds from `pipeline/races.py`).
 * **Cheering guide** (NFL, NBA, NHL): pick favorite teams on the scores page or
   a team page, and see which side to pull for in each game and how far the

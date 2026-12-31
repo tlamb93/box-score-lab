@@ -102,6 +102,7 @@ function topGames(sport, period, teams, ranks = {}) {
   return blocks.map(([k, title]) => {
     const t = period.top[k];
     return `<section class="topg"><h2 class="gh2">${title}</h2><div class="tgrid">
+      ${period.games.length > 1 ? list('Best overall: teams and stakes', t.both, 'No game here has both.') : ''}
       ${period.games.length > 1 ? list(k === 'next' ? 'Best games' : 'Best games played', t.best, 'No games to rank here.') : ''}
       ${list('Biggest playoff implications', t.playoff, 'No game here moves the playoff picture much.')}</div></section>`;
   }).join('');
