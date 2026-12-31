@@ -731,13 +731,15 @@ def _record(sched, team):
 
 
 def _epa_ranks(pbp, teams=None):
-    """Offense and defense EPA/play (as on the Teams page), each with its league
+    """Net, offense and defense EPA/play (as on the Teams page), each with its league
     rank, for the top of every game; `teams` limits who is ranked."""
     p = ts.scrimmage(pbp)
 
     def table(x):
-        cols = [(x.groupby(c)["epa"].mean(), high) for c, high in (("posteam", True), ("defteam", False))]
-        return rank_table(*[(s if teams is None else s[s.index.isin(teams)], high) for s, high in cols])
+        off, dfn = (x.groupby(c)["epa"].mean() for c in ("posteam", "defteam"))
+        if teams is not None:
+            off, dfn = off[off.index.isin(teams)], dfn[dfn.index.isin(teams)]
+        return rank_table((off - dfn, True), (off, True), (dfn, False))
     return ranks_by_day(pbp["game_date"].unique(), lambda d: table(p[p["game_date"] < d]), table(p))
 
 
