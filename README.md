@@ -31,7 +31,7 @@ through a sport registry.
   and expected giveaways, where a fumble counts as half a giveaway), a
   offense and defense fingerprint radars, and notable season bests and worsts.
 * **Season numbers with league ranks**: at the top of every box score and
-  preview. NFL and college: offense and defense EPA/play (`epa.json`); NBA: net
+  preview. NFL and college: net, offense and defense EPA/play (`epa.json`); NBA: net
   rating (`netrtg.json`); NHL: 5-on-5 expected goals for minus against per 60
   minutes (`xgd.json`). Previews use the season to date; box scores use the
   numbers going into that game.
