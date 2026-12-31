@@ -612,6 +612,12 @@ a.game.v-mix:hover{border-color:var(--v)}
 }
 
 /* recent-form strip in game and preview headers */
+.dstrip{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr);align-items:center;gap:8px;max-width:560px;margin:0 auto 8px;padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.12);color:#fff}
+.dstrip .dv{white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:7px;line-height:1.2;font-variant-numeric:tabular-nums}
+.dstrip .dv b{display:block;font-size:17px}
+.dstrip .dl{text-align:center;line-height:1.25}
+.dstrip .dl b{display:block;font-size:12.5px}
+.dstrip small{display:block;font-size:11px;color:#c9d3e2}
 .fstrip{max-width:560px;margin:0 auto 12px;padding:8px 10px 4px;border-radius:12px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.12);font-size:13px}
 .fstrip>div{display:grid;grid-template-columns:minmax(64px,1fr) repeat(3,minmax(0,1fr));align-items:center;gap:6px;padding:4px 0}
 .fstrip>div+div{border-top:1px solid rgba(255,255,255,.1)}

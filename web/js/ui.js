@@ -669,6 +669,17 @@ export function formStrip(F, teams, T, S, title) {
   </div>`;
 }
 
+/* ---------- each team's season differential and league rank, near the top of a game ----------
+   R: {team: [value, rank]}, away team first in teams */
+export function diffStrip(R, teams, T, S, when) {
+  const C = S.gameDiff;
+  if (!C || !R || !teams.some(t => R[t])) return '';
+  const n = Object.keys(R).length;
+  const side = t => { const x = R[t];
+    return `<span class="dv">${badge(t, T, 'sm')}${x ? `<span><b>${esc(fmt(x[0], C.fmt))}</b><small>${ord(x[1])} of ${n}</small></span>` : '<b>–</b>'}</span>`; };
+  return `<div class="dstrip" role="group" aria-label="${esc(C.label)}, ${esc(when)}">${side(teams[0])}<span class="dl"><b>${esc(C.label)}</b><small>${esc(C.about)}, ${esc(when)}</small></span>${side(teams[1])}</div>`;
+}
+
 /* ---------- record, points and today's playoff seed under a team in a game header ---------- */
 export function standLine(t, T, at) {
   const s = at ? at[t] : T?.[t]?.st;
