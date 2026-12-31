@@ -3,6 +3,7 @@ import { pairTeams, get, NotFound, teamName, badge, H, crumbs, state, toolbar, b
 import { gameDeciders } from '../deciders.js';
 import { options, explorer } from './fourth.js';
 import { spark, edgeBar } from '../collapse.js';
+import { gameStep } from './step.js';
 
 export async function game(ctx, id) {
   const { sport, S, app } = ctx;
@@ -145,6 +146,7 @@ export async function game(ctx, id) {
   app.innerHTML = `
   <section class="gh" style="--ac:${esc(ac)};--hc:${esc(hc)}">
     ${crumbs([[S.name, H.board(sport, season)], [g.week_label, H.board(sport, season, g.day || g.week)], [`${a} ${as}, ${h} ${hs}`]])}
+    ${gameStep(sport, idx, id, idx.teams)}
     <div class="score">${side(a)}<div class="pts"><span class="${as < hs ? 'lose' : ''}">${as}</span><small>FINAL${g.ot ? '/OT' : ''}</small><span class="${hs < as ? 'lose' : ''}">${hs}</span></div>${side(h)}</div>
     <p class="sub">${esc(date)}${g.venue ? ' · ' + esc(g.venue) : ''}</p>
     ${formStrip(g.form, g.teams, T, S, 'Entering this game')}

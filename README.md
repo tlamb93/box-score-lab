@@ -30,6 +30,8 @@ through a sport registry.
   (expected score from success rate, explosive plays, drives, field position
   and expected giveaways, where a fumble counts as half a giveaway), a
   offense and defense fingerprint radars, and notable season bests and worsts.
+* **Previous and next game**: buttons at the top of every box score and preview
+  step through the league's games in scoreboard order (`web/js/views/step.js`).
 * **Fingerprints**: twelve spokes, the same for offense and defense, so the
   shape shows identity: passing on the right, running on the left, big plays
   at the top, third down / turnovers / red zone at the bottom.
