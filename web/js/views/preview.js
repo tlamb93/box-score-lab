@@ -4,6 +4,7 @@ import { previewDeciders } from '../deciders.js';
 import { line } from './board.js';
 import { pills, res } from '../collapse.js';
 import { weatherStrip, schemeCard } from './scheme.js';
+import { gameStep } from './step.js';
 
 
 export async function preview(ctx, id) {
@@ -58,6 +59,7 @@ export async function preview(ctx, id) {
   app.innerHTML = `
   <section class="gh">
     ${crumbs([[ctx.S.name, H.board(sport, season)], [wk.short || wk.label, H.board(sport, season, wk.date || wk.week)], ['Preview']])}
+    ${gameStep(sport, idx, id, idx.teams)}
     <div class="score">${[a, '@', h].map(t => t === '@' ? `<div class="pts"><small>${esc(when.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}<br>${g.time ? esc(when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })) : ''}</small></div>`
       : `<a class="side" href="${H.team(sport, season, t)}">${badge(t, T, 'lg')}<span class="city">${esc(T[t]?.city)}</span><span class="tn">${esc(T[t]?.name)}</span>${standLine(t, T) || `<span class="city">${esc(data.teams[t]?.record || '')}</span>`}</a>`).join('')}</div>
     <p class="sub">Preview${g.venue ? ' · ' + esc(g.venue) : ''}${line(g) ? ' · ' + esc(line(g)) : ''}</p>
